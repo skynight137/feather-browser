@@ -195,6 +195,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         openInBackground: Boolean = false,
         isPrivate: Boolean = _isPrivateMode.value
     ) {
+        if (url.startsWith("tel:", ignoreCase = true) ||
+            url.startsWith("mailto:", ignoreCase = true) ||
+            url.startsWith("sms:", ignoreCase = true) ||
+            url.startsWith("geo:", ignoreCase = true)
+        ) {
+            openExternalScheme(url)
+            return
+        }
         val cleanedUrl = UrlSanitizer.sanitize(url, stripTrackingParams.value)
         val secureUrl = UrlUtils.applyHttpsMode(cleanedUrl, httpsMode.value)
         if (secureUrl == null) {
@@ -255,10 +263,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val themeMode = MutableStateFlow(preferences.getThemeMode())
     val useMaterialYou = MutableStateFlow(preferences.getUseMaterialYou())
     val newTabStyle = MutableStateFlow(preferences.getNewTabStyle())
-    val isAdBlockEnabled = MutableStateFlow(preferences.isAdBlockEnabled())
-    val blockThirdPartyCookies = MutableStateFlow(preferences.isBlockThirdPartyCookies())
+    // Profile is the single source of truth for these three toggles;
+    // applyProfileSettings overwrites the defaults when the profile loads.
+    val isAdBlockEnabled = MutableStateFlow(true)
+    val blockThirdPartyCookies = MutableStateFlow(true)
     val httpsMode = MutableStateFlow(preferences.getHttpsMode())
-    val enableBackgroundPlay = MutableStateFlow(preferences.isEnableBackgroundPlay())
+    val enableBackgroundPlay = MutableStateFlow(true)
     val downloadProvider = MutableStateFlow(preferences.getDownloadProvider())
     val isWeatherOnNewTab = MutableStateFlow(preferences.isWeatherOnNewTab())
     val isWeatherFahrenheit = MutableStateFlow(preferences.isWeatherFahrenheit())
@@ -392,13 +402,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setAdBlockEnabled(enabled: Boolean) {
         isAdBlockEnabled.value = enabled
-        preferences.setAdBlockEnabled(enabled)
         updateActiveProfile { it.copy(adBlockEnabled = enabled) }
+        promptReloadIfPageOpen("Ad blocker setting applies fully after reloading the page")
     }
 
     fun setBlockThirdPartyCookies(enabled: Boolean) {
         blockThirdPartyCookies.value = enabled
-        preferences.setBlockThirdPartyCookies(enabled)
         updateActiveProfile { it.copy(blockThirdPartyCookies = enabled) }
     }
 
@@ -409,8 +418,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setBackgroundPlay(enabled: Boolean) {
         enableBackgroundPlay.value = enabled
-        preferences.setEnableBackgroundPlay(enabled)
         updateActiveProfile { it.copy(backgroundPlayEnabled = enabled) }
+        if (!enabled) {
+            promptReloadIfPageOpen("Background play shim is removed after reloading the page")
+        }
+    }
+
+    private fun promptReloadIfPageOpen(message: String) {
+        val url = _activeTabState.value?.url
+        if (!url.isNullOrBlank() && url != "about:blank") {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun setDownloadProvider(provider: DownloadProvider) {
@@ -1755,8 +1773,181 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Opens tel:/mailto:/sms:/geo: links in the matching system app. */
+    fun openExternalScheme(url: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "No app found to open this link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Copies an image (http(s) or data:) to the clipboard via MediaStore. */
+    fun copyImageToClipboard(imageUrl: String) {
+        if (imageUrl.startsWith("blob:", ignoreCase = true)) {
+            Toast.makeText(
+                context,
+                "Blob images cannot be copied directly; open the image first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bitmap = try {
+                if (imageUrl.startsWith("data:", ignoreCase = true)) {
+                    decodeDataUrl(imageUrl)?.second?.let {
+                        android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+                } else {
+                    val connection = java.net.URL(imageUrl)
+                        .openConnection(ProfileProxyManager.getActiveJavaNetProxy())
+                        as java.net.HttpURLConnection
+                    connection.connectTimeout = 5000
+                    connection.readTimeout = 5000
+                    try {
+                        if (connection.responseCode in 200..299) {
+                            val bytes = connection.inputStream.use { it.readBytes() }
+                            FaviconLoader.decodeSampled(bytes, maxDimension = 2048)
+                        } else null
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                launch(Dispatchers.Main) {
+                    Toast.makeText(context, "Unable to copy image", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val uri = try {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "feather_image_${System.currentTimeMillis()}.png")
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Feather")
+                    }
+                }
+                val inserted = context.contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                )
+                if (inserted != null) {
+                    context.contentResolver.openOutputStream(inserted)?.use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                }
+                inserted
+            } catch (e: Exception) {
+                null
+            }
+            launch(Dispatchers.Main) {
+                if (uri != null) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, "Image", uri))
+                    Toast.makeText(context, "Image copied", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Unable to copy image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Parses a data: URL into (mimeType, bytes); null when malformed. */
+    private fun decodeDataUrl(url: String): Pair<String, ByteArray>? {
+        return try {
+            val comma = url.indexOf(',')
+            if (comma < 0) return null
+            val header = url.substring(5, comma)
+            val payload = url.substring(comma + 1)
+            val mime = header.substringBefore(';').ifBlank { "application/octet-stream" }
+            val bytes = if (header.contains("base64", ignoreCase = true)) {
+                android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+            } else {
+                java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+            }
+            mime to bytes
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // Download handler from WebView
     fun handleDownloadRequest(url: String, userAgent: String, contentDisposition: String, mimetype: String, contentLength: Long) {
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            Toast.makeText(
+                context,
+                "Blob downloads cannot be saved directly; open the file first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (url.startsWith("data:", ignoreCase = true)) {
+            val decoded = decodeDataUrl(url)
+            if (decoded == null) {
+                Toast.makeText(context, "Unable to download this data", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val (dataMime, bytes) = decoded
+            val extension = when (dataMime.lowercase()) {
+                "image/png" -> "png"
+                "image/jpeg" -> "jpg"
+                "image/gif" -> "gif"
+                "image/webp" -> "webp"
+                "image/svg+xml" -> "svg"
+                "application/pdf" -> "pdf"
+                "text/plain" -> "txt"
+                else -> "bin"
+            }
+            val dataFilename = "feather_download_${System.currentTimeMillis()}.$extension"
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    // Literal column names: MediaStore.Downloads is API 29+.
+                    val values = android.content.ContentValues().apply {
+                        put("_display_name", dataFilename)
+                        put("mime_type", dataMime)
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            put("relative_path", Environment.DIRECTORY_DOWNLOADS)
+                        }
+                    }
+                    val collection = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    } else {
+                        android.provider.MediaStore.Files.getContentUri("external")
+                    }
+                    val inserted = context.contentResolver.insert(collection, values)
+                    if (inserted != null) {
+                        context.contentResolver.openOutputStream(inserted)?.use { it.write(bytes) }
+                        repository.recordDownload(
+                            profileId = _currentProfileId.value,
+                            url = "data:$dataMime",
+                            filename = dataFilename,
+                            mimeType = dataMime,
+                            sizeBytes = bytes.size.toLong(),
+                            uri = inserted.toString(),
+                            status = "COMPLETED"
+                        )
+                        launch(Dispatchers.Main) {
+                            Toast.makeText(context, "Downloaded $dataFilename", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        launch(Dispatchers.Main) {
+                            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    launch(Dispatchers.Main) {
+                        Toast.makeText(context, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
         val filename = URLUtil.guessFileName(url, contentDisposition, mimetype)
         if (downloadProvider.value == DownloadProvider.EXTERNAL_APP) {
             try {

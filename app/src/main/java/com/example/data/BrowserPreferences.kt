@@ -18,10 +18,7 @@ class BrowserPreferences(context: Context) {
         private const val KEY_THEME_MODE = "pref_theme_mode"
         private const val KEY_USE_MATERIAL_YOU = "pref_use_material_you"
         private const val KEY_NEW_TAB_STYLE = "pref_new_tab_style"
-        private const val KEY_AD_BLOCK_ENABLED = "pref_ad_block_enabled"
-        private const val KEY_BLOCK_COOKIES = "pref_block_third_party_cookies"
         private const val KEY_HTTPS_MODE = "pref_https_mode"
-        private const val KEY_BACKGROUND_PLAY = "pref_background_play"
         private const val KEY_DOWNLOAD_PROVIDER = "pref_download_provider"
         private const val KEY_WEATHER_ON_NEW_TAB = "pref_weather_on_new_tab"
         private const val KEY_WEATHER_FAHRENHEIT = "pref_weather_fahrenheit"
@@ -158,21 +155,9 @@ class BrowserPreferences(context: Context) {
         prefs.edit().putString(KEY_NEW_TAB_STYLE, style.name).apply()
     }
 
-    fun isAdBlockEnabled(): Boolean {
-        return prefs.getBoolean(KEY_AD_BLOCK_ENABLED, true)
-    }
 
-    fun setAdBlockEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AD_BLOCK_ENABLED, enabled).apply()
-    }
 
-    fun isBlockThirdPartyCookies(): Boolean {
-        return prefs.getBoolean(KEY_BLOCK_COOKIES, true)
-    }
 
-    fun setBlockThirdPartyCookies(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BLOCK_COOKIES, enabled).apply()
-    }
 
     fun getHttpsMode(): HttpsMode {
         val name = prefs.getString(KEY_HTTPS_MODE, HttpsMode.PREFER_HTTPS.name)
@@ -187,13 +172,7 @@ class BrowserPreferences(context: Context) {
         prefs.edit().putString(KEY_HTTPS_MODE, mode.name).apply()
     }
 
-    fun isEnableBackgroundPlay(): Boolean {
-        return prefs.getBoolean(KEY_BACKGROUND_PLAY, true)
-    }
 
-    fun setEnableBackgroundPlay(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BACKGROUND_PLAY, enabled).apply()
-    }
 
     fun getDownloadProvider(): DownloadProvider {
         val name = prefs.getString(KEY_DOWNLOAD_PROVIDER, DownloadProvider.BUILT_IN.name)

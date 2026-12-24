@@ -40,6 +40,8 @@ fun ContextMenuSheet(
     onShareImage: (String) -> Unit,
     onDismiss: () -> Unit,
     onShowQrCode: ((String, String) -> Unit)? = null,
+    onCopyImage: ((String) -> Unit)? = null,
+    onOpenExternal: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val modalBottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -84,6 +86,9 @@ fun ContextMenuSheet(
                             imageVector = when {
                                 data.type == ContextMenuType.IMAGE -> Icons.Outlined.Image
                                 data.type == ContextMenuType.IMAGE_LINK -> Icons.Outlined.AddPhotoAlternate
+                                data.type == ContextMenuType.PHONE -> Icons.Outlined.Call
+                                data.type == ContextMenuType.EMAIL -> Icons.Outlined.Email
+                                data.type == ContextMenuType.GEO -> Icons.Outlined.Place
                                 else -> Icons.Outlined.Link
                             },
                             contentDescription = null,
@@ -119,8 +124,41 @@ fun ContextMenuSheet(
                 }
             }
 
+            // Phone / email / geo actions
+            if (data.type == ContextMenuType.PHONE ||
+                data.type == ContextMenuType.EMAIL ||
+                data.type == ContextMenuType.GEO
+            ) {
+                ContextMenuActionItem(
+                    icon = when (data.type) {
+                        ContextMenuType.PHONE -> Icons.Outlined.Call
+                        ContextMenuType.EMAIL -> Icons.Outlined.Email
+                        else -> Icons.Outlined.Place
+                    },
+                    title = when (data.type) {
+                        ContextMenuType.PHONE -> "Call number"
+                        ContextMenuType.EMAIL -> "Send email"
+                        else -> "Open in maps"
+                    },
+                    testTag = "context_menu_open_external",
+                    onClick = {
+                        onDismiss()
+                        if (onOpenExternal != null) onOpenExternal(data.url!!) else onOpenInNewTab(data.url!!)
+                    }
+                )
+                ContextMenuActionItem(
+                    icon = Icons.Outlined.ContentCopy,
+                    title = "Copy",
+                    testTag = "context_menu_copy_external",
+                    onClick = {
+                        onDismiss()
+                        onCopyLinkText(data.title ?: data.url!!)
+                    }
+                )
+            }
+
             // Link Actions
-            if (hasLink) {
+            if (hasLink && (data.type == ContextMenuType.LINK || data.type == ContextMenuType.IMAGE_LINK)) {
                 Text(
                     text = "Link Options",
                     style = MaterialTheme.typography.labelMedium,
@@ -240,6 +278,18 @@ fun ContextMenuSheet(
                         onDownloadImage(data.imageUrl!!)
                     }
                 )
+
+                if (onCopyImage != null) {
+                    ContextMenuActionItem(
+                        icon = Icons.Outlined.ContentCopy,
+                        title = "Copy image",
+                        testTag = "context_menu_copy_image",
+                        onClick = {
+                            onDismiss()
+                            onCopyImage?.invoke(data.imageUrl!!)
+                        }
+                    )
+                }
 
                 ContextMenuActionItem(
                     icon = Icons.Outlined.Link,

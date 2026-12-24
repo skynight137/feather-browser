@@ -80,7 +80,10 @@ enum class ActiveSheet {
 enum class ContextMenuType {
     LINK,
     IMAGE,
-    IMAGE_LINK
+    IMAGE_LINK,
+    PHONE,
+    EMAIL,
+    GEO
 }
 
 data class ContextMenuData(
@@ -323,9 +326,30 @@ object UrlUtils {
         return normalizedHost == normalizedDomain || normalizedHost.endsWith(".$normalizedDomain")
     }
 
+    /** True for localhost and private/LAN hosts that have no public TLS. */
+    fun isLocalOrLanHost(host: String?): Boolean {
+        val h = host?.trim()?.lowercase()?.removeSurrounding("[", "]") ?: return false
+        if (h.isBlank()) return false
+        if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h == "::1") {
+            return true
+        }
+        val parts = h.split(".")
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return octets[0] == 127 ||
+            octets[0] == 10 ||
+            (octets[0] == 172 && octets[1] in 16..31) ||
+            (octets[0] == 192 && octets[1] == 168) ||
+            (octets[0] == 169 && octets[1] == 254)
+    }
+
     /** Returns null when an HTTP navigation is disallowed by the selected policy. */
     fun applyHttpsMode(url: String, mode: HttpsMode): String? {
         if (!url.startsWith("http://", ignoreCase = true)) return url
+        // Localhost/LAN dev servers rarely have TLS; never upgrade or block them.
+        val host = try { Uri.parse(url).host } catch (e: Exception) { null }
+        if (isLocalOrLanHost(host)) return url
         return when (mode) {
             HttpsMode.NORMAL -> url
             HttpsMode.PREFER_HTTPS -> "https://" + url.substringAfter("://")

@@ -782,6 +782,8 @@ fun BrowserScreen(
                 }
                 context.startActivity(android.content.Intent.createChooser(shareIntent, "Share image"))
             },
+            onCopyImage = { imageUrl -> viewModel.copyImageToClipboard(imageUrl) },
+            onOpenExternal = { url -> viewModel.openExternalScheme(url) },
             onDismiss = { viewModel.dismissContextMenu() }
         )
     }

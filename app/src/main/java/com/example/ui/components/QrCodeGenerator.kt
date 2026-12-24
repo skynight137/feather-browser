@@ -54,8 +54,11 @@ object QrCodeGenerator {
         val bytes = text.toByteArray(StandardCharsets.UTF_8)
         if (bytes.isEmpty()) return null
 
-        val spec = selectVersion(bytes.size) ?: return null
-        val dataCodewords = buildDataCodewords(bytes, spec)
+        // Non-ASCII payloads get an ECI segment (assignment 26 = UTF-8) so
+        // scanners do not mis-decode them as Shift JIS / Latin-1.
+        val useEci = bytes.any { (it.toInt() and 0xFF) > 0x7F }
+        val spec = selectVersion(bytes.size, useEci) ?: return null
+        val dataCodewords = buildDataCodewords(bytes, spec, useEci)
         val finalMessage = interleaveWithEcc(dataCodewords, spec)
 
         val size = spec.size
@@ -124,11 +127,12 @@ object QrCodeGenerator {
         return Bitmap.createBitmap(pixels, bitmapSize, bitmapSize, Bitmap.Config.ARGB_8888)
     }
 
-    private fun selectVersion(byteLength: Int): VersionSpec? {
+    private fun selectVersion(byteLength: Int, useEci: Boolean = false): VersionSpec? {
         for (spec in VERSION_SPECS) {
             val charCountBits = if (spec.version <= 9) 8 else 16
             val capacityBits = spec.totalDataCodewords * 8
-            val requiredBits = 4 + charCountBits + byteLength * 8
+            // ECI segment: 4-bit mode (0111) + 8-bit assignment number (< 128).
+            val requiredBits = (if (useEci) 12 else 0) + 4 + charCountBits + byteLength * 8
             if (requiredBits <= capacityBits) {
                 return spec
             }
@@ -136,7 +140,7 @@ object QrCodeGenerator {
         return null
     }
 
-    private fun buildDataCodewords(bytes: ByteArray, spec: VersionSpec): IntArray {
+    private fun buildDataCodewords(bytes: ByteArray, spec: VersionSpec, useEci: Boolean = false): IntArray {
         val capacityBits = spec.totalDataCodewords * 8
         val bits = ArrayList<Int>(capacityBits + 16)
 
@@ -146,6 +150,11 @@ object QrCodeGenerator {
             }
         }
 
+        if (useEci) {
+            // ECI mode indicator = 0111, assignment 26 (UTF-8) in 8 bits.
+            appendBits(0b0111, 4)
+            appendBits(26, 8)
+        }
         // Byte mode indicator = 0100
         appendBits(0b0100, 4)
         // Character count indicator (8 bits for v1..9, 16 bits for v10+)

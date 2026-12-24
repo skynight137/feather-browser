@@ -874,6 +874,14 @@ fun WebViewContainer(
             }
             if (hideCookieBanners) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(), null)
+            } else {
+                // Immediate teardown: drop the hide-CSS and re-arm guard so
+                // banners return without waiting for a reload.
+                webView.evaluateJavascript(
+                    "(function(){try{var s=document.getElementById('__feather_cookie_css');" +
+                        "if(s)s.remove();window.__feather_cookie_guard_active=false;}catch(e){}})()",
+                    null
+                )
             }
             if (isMediaSite(currentUrl)) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateMediaSessionScript(), null)
@@ -1088,6 +1096,36 @@ fun WebViewContainer(
                                     requestFocusNodeHref(msg)
                                     true
                                 }
+                                WebView.HitTestResult.PHONE_TYPE,
+                                WebView.HitTestResult.EMAIL_TYPE,
+                                WebView.HitTestResult.GEO_TYPE -> {
+                                    if (extra.isNullOrBlank()) {
+                                        false
+                                    } else {
+                                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        val menuType = when (type) {
+                                            WebView.HitTestResult.PHONE_TYPE -> ContextMenuType.PHONE
+                                            WebView.HitTestResult.EMAIL_TYPE -> ContextMenuType.EMAIL
+                                            else -> ContextMenuType.GEO
+                                        }
+                                        val targetUrl = when (menuType) {
+                                            ContextMenuType.PHONE ->
+                                                if (extra.startsWith("tel:", ignoreCase = true)) extra else "tel:$extra"
+                                            ContextMenuType.EMAIL ->
+                                                if (extra.startsWith("mailto:", ignoreCase = true)) extra else "mailto:$extra"
+                                            else ->
+                                                if (extra.startsWith("geo:", ignoreCase = true)) extra else "geo:0,0?q=${Uri.encode(extra)}"
+                                        }
+                                        viewModel.showContextMenu(
+                                            ContextMenuData(
+                                                url = targetUrl,
+                                                title = extra,
+                                                type = menuType
+                                            )
+                                        )
+                                        true
+                                    }
+                                }
                                 else -> false
                             }
                         }
@@ -1286,6 +1324,26 @@ fun WebViewContainer(
                                 }
                                 url?.let {
                                     viewModel.onPageFinished(tabId, it)
+                                }
+                                if (!isPrivate && view != null &&
+                                    !com.example.browser.FaviconLoader.hasCached(effectiveProfileId, url)
+                                ) {
+                                    try {
+                                        view.evaluateJavascript(
+                                            "(function(){var l=document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"],link[rel="shortcut icon"]');return l?l.href:'';})()",
+                                            { result ->
+                                                val href = result?.trim()?.trim('"')
+                                                if (!href.isNullOrBlank() && href != "null") {
+                                                    com.example.browser.FaviconLoader.noteDeclaredIcon(
+                                                        profileId = effectiveProfileId,
+                                                        pageUrl = url,
+                                                        iconUrl = href,
+                                                        isPrivate = isPrivate
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    } catch (e: Exception) { }
                                 }
                                 view?.title?.let {
                                     viewModel.onTitleChanged(tabId, it)
