@@ -196,6 +196,14 @@ object OmniboxMatcher {
     }
 }
 
+/** Live DownloadManager progress for one recorded download (not persisted). */
+data class DownloadProgressInfo(
+    val percent: Int? = null,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val isPaused: Boolean = false
+)
+
 data class ActiveTabState(
     val id: String,
     val profileId: String,

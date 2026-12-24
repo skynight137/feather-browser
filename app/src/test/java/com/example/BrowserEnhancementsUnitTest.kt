@@ -49,7 +49,10 @@ class BrowserEnhancementsUnitTest {
         // initial load cannot resurrect tabs after the clear.
         awaitCondition("profiles loaded") { vm.profiles.value.isNotEmpty() }
         vm.closeAllTabs()
-        awaitCondition("tabs cleared") { vm.currentTabs.value.isEmpty() }
+        // Close-all leaves one fresh home tab.
+        awaitCondition("tabs cleared") {
+            vm.currentTabs.value.size == 1 && vm.currentTabs.value.first().url.isBlank()
+        }
     }
 
     @Test
