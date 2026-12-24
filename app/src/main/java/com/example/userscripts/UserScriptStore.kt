@@ -869,41 +869,7 @@ class FeatherUserScriptBridge(
                             )
                         }
                         if (array.length() == 0) {
-                            val webViewProfile = runCatching {
-                                webViewRef.get()?.let {
-                                    androidx.webkit.WebViewCompat.getProfile(it).name
-                                }
-                            }.getOrNull()
-                            val globalHeader = runCatching {
-                                CookieManager.getInstance().getCookie(url)
-                            }.getOrNull()
-                            val allProfiles = runCatching {
-                                val store = androidx.webkit.ProfileStore.getInstance()
-                                store.allProfileNames.joinToString(",") { name ->
-                                    val len = runCatching {
-                                        store.getProfile(name)?.cookieManager
-                                            ?.getCookie(url)?.length
-                                    }.getOrNull() ?: -1
-                                    "$name=$len"
-                                }
-                            }.getOrNull()
-                            val roundtrip = runCatching {
-                                cookieManager.setAcceptCookie(true)
-                                val host = Uri.parse(url).host ?: ""
-                                listOf(
-                                    cookieManager.getCookie(url)?.length ?: -1,
-                                    cookieManager.getCookie("https://$host")?.length ?: -1,
-                                    cookieManager.getCookie(host)?.length ?: -1,
-                                    cookieManager.getCookie("https://$host/cookies")?.length ?: -1
-                                ).joinToString("/")
-                            }.getOrElse { "err" }
-                            toast(
-                                "GM_cookie: no cookies for ${Uri.parse(url).host} " +
-                                    "roundtrip=$roundtrip " +
-                                    "(script profile=${profileIdProvider()}, " +
-                                    "webview profile=$webViewProfile, " +
-                                    "global jar=${globalHeader?.length ?: -1} chars, profiles=[$allProfiles])"
-                            )
+                            toast("GM_cookie: no cookies for ${Uri.parse(url).host}")
                         }
                         deliverCookie(requestId, array.toString(), null)
                     }
