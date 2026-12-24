@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  push:
+    tags:
+      - 'v*-userscripts.*'
   workflow_dispatch:
     inputs:
       tag_name:
