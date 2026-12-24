@@ -892,13 +892,9 @@ class FeatherUserScriptBridge(
                                 cookieManager.flush()
                                 cookieManager.getCookie(url)?.length ?: -1
                             }.getOrElse { -99 }
-                            val defaultProfile = runCatching {
-                                androidx.webkit.ProfileStore.getInstance()
-                                    .defaultProfile.name
-                            }.getOrNull()
                             toast(
                                 "GM_cookie: no cookies for ${Uri.parse(url).host} " +
-                                    "roundtrip=$roundtrip defaultProfile=$defaultProfile " +
+                                    "roundtrip=$roundtrip " +
                                     "(script profile=${profileIdProvider()}, " +
                                     "webview profile=$webViewProfile, " +
                                     "global jar=${globalHeader?.length ?: -1} chars, profiles=[$allProfiles])"
