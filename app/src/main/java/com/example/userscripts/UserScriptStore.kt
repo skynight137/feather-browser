@@ -888,10 +888,15 @@ class FeatherUserScriptBridge(
                                 }
                             }.getOrNull()
                             val roundtrip = runCatching {
-                                cookieManager.setCookie(url, "feather_diag=1; Path=/")
-                                cookieManager.flush()
-                                cookieManager.getCookie(url)?.length ?: -1
-                            }.getOrElse { -99 }
+                                cookieManager.setAcceptCookie(true)
+                                val host = Uri.parse(url).host ?: ""
+                                listOf(
+                                    cookieManager.getCookie(url)?.length ?: -1,
+                                    cookieManager.getCookie("https://$host")?.length ?: -1,
+                                    cookieManager.getCookie(host)?.length ?: -1,
+                                    cookieManager.getCookie("https://$host/cookies")?.length ?: -1
+                                ).joinToString("/")
+                            }.getOrElse { "err" }
                             toast(
                                 "GM_cookie: no cookies for ${Uri.parse(url).host} " +
                                     "roundtrip=$roundtrip " +
