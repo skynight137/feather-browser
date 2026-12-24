@@ -67,6 +67,17 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
         "Chrome/$major.0.0.0 Safari/537.36"
 }
 
+/** Sec-GPC/DNT headers for a navigation, empty when disabled/non-HTTP. */
+internal fun privacySignalHeaders(enabled: Boolean, url: String): Map<String, String> {
+    if (!enabled) return emptyMap()
+    if (!url.startsWith("http://", ignoreCase = true) &&
+        !url.startsWith("https://", ignoreCase = true)
+    ) {
+        return emptyMap()
+    }
+    return mapOf("Sec-GPC" to "1", "DNT" to "1")
+}
+
 /**
  * Client hints must agree with the UA: without this, Sec-CH-UA-Mobile stays
  * ?1 and Sec-CH-UA-Platform stays "Android" under a desktop UA. The API
@@ -474,6 +485,95 @@ class FeatherMediaBridge(
     }
 }
 
+/**
+ * Extracts a blob: URL's bytes inside the originating page (the only place
+ * the blob exists) and hands the resulting data: URL to the ViewModel.
+ * The JS bridge is one-shot and token-guarded: page scripts cannot forge a
+ * result without the token, which never enters the page DOM, and the
+ * interface is removed after the first result or a 30s timeout.
+ */
+private fun extractBlobDownload(
+    webView: WebView,
+    action: WebViewAction.ExtractBlobDownload,
+    viewModel: BrowserViewModel
+) {
+    val token = java.util.UUID.randomUUID().toString()
+    var finished = false
+    val handler = Handler(Looper.getMainLooper())
+
+    fun finish(dataUrl: String?, error: String?) {
+        if (finished) return
+        finished = true
+        handler.removeCallbacksAndMessages(token)
+        try {
+            webView.removeJavascriptInterface("FeatherBlobBridge")
+        } catch (_: Throwable) { }
+        viewModel.onBlobDownloadExtracted(
+            dataUrl = dataUrl,
+            filename = action.filename,
+            mimeType = action.mimeType,
+            recordProfileId = action.recordProfileId,
+            isPrivate = action.isPrivate,
+            error = error
+        )
+    }
+
+    val bridge = object {
+        @JavascriptInterface
+        fun onResult(resultToken: String, json: String) {
+            if (resultToken != token) return
+            webView.post {
+                try {
+                    val parsed = org.json.JSONObject(json)
+                    if (parsed.optBoolean("ok")) {
+                        finish(parsed.optString("data").takeIf { it.isNotBlank() }, null)
+                    } else {
+                        finish(null, parsed.optString("error").ifBlank { "extraction failed" })
+                    }
+                } catch (e: Throwable) {
+                    finish(null, e.message)
+                }
+            }
+        }
+    }
+
+    try {
+        webView.addJavascriptInterface(bridge, "FeatherBlobBridge")
+    } catch (e: Throwable) {
+        finish(null, e.message)
+        return
+    }
+    handler.postAtTime(
+        { finish(null, "timed out waiting for page") },
+        token,
+        android.os.SystemClock.uptimeMillis() + 30_000
+    )
+
+    val quotedUrl = org.json.JSONObject.quote(action.blobUrl)
+    val quotedToken = org.json.JSONObject.quote(token)
+    val script = """
+        (function() {
+          var token = $quotedToken;
+          function done(ok, data, error) {
+            try {
+              window.FeatherBlobBridge.onResult(token, JSON.stringify(
+                {ok: ok, data: data || '', error: error || ''}));
+            } catch (e) {}
+          }
+          fetch($quotedUrl).then(function(r) { return r.blob(); }).then(function(b) {
+            if (b.size > 33554432) { done(false, '', 'file too large (over 32 MB)'); return; }
+            var reader = new FileReader();
+            reader.onload = function() { done(true, String(reader.result || ''), ''); };
+            reader.onerror = function() { done(false, '', 'could not read blob'); };
+            reader.readAsDataURL(b);
+          }).catch(function(e) {
+            done(false, '', String((e && e.message) || e));
+          });
+        })();
+    """.trimIndent()
+    webView.evaluateJavascript(script, null)
+}
+
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun WebViewContainer(
@@ -640,14 +740,7 @@ fun WebViewContainer(
                     val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
                     webView.settings.allowFileAccess = action.url.startsWith(safeProfileOffline) ||
                         (action.url.startsWith(safeOfflineRoot) && !action.url.removePrefix(safeOfflineRoot).contains('/'))
-                    val headers = if (currentSendPrivacySignals &&
-                        (action.url.startsWith("http://", ignoreCase = true) ||
-                            action.url.startsWith("https://", ignoreCase = true))
-                    ) {
-                        mapOf("Sec-GPC" to "1", "DNT" to "1")
-                    } else {
-                        emptyMap()
-                    }
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url)
                     if (headers.isNotEmpty()) {
                         webView.loadUrl(action.url, headers)
                     } else {
@@ -655,7 +748,19 @@ fun WebViewContainer(
                     }
                 }
                 is WebViewAction.Reload -> {
-                    webView.reload()
+                    // reload() does not resend extra headers, so a sanitized/
+                    // upgraded page would lose Sec-GPC/DNT. Re-load GET pages
+                    // with headers; non-HTTP pages keep plain reload.
+                    val currentUrl = webView.url.orEmpty()
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                    if (headers.isNotEmpty()) {
+                        webView.loadUrl(currentUrl, headers)
+                    } else {
+                        webView.reload()
+                    }
+                }
+                is WebViewAction.ExtractBlobDownload -> {
+                    extractBlobDownload(webView, action, viewModel)
                 }
                 is WebViewAction.StopLoading -> {
                     webView.stopLoading()
@@ -677,7 +782,13 @@ fun WebViewContainer(
                         webView.settings.userAgentString = ua
                     }
                     applyUserAgentMetadata(webView.settings, action.enabled, defaultUserAgent)
-                    webView.reload()
+                    val currentUrl = webView.url.orEmpty()
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                    if (headers.isNotEmpty()) {
+                        webView.loadUrl(currentUrl, headers)
+                    } else {
+                        webView.reload()
+                    }
                 }
                 is WebViewAction.FindAllAsync -> {
                     if (action.query.isNotBlank()) {
@@ -1028,7 +1139,12 @@ fun WebViewContainer(
                                                     url = linkUrl,
                                                     title = title,
                                                     imageUrl = src,
-                                                    type = menuType
+                                                    type = menuType,
+                                                    tabId = tabId,
+                                                    profileId = effectiveProfileId,
+                                                    isPrivate = isPrivate,
+                                                    userAgent = settings.userAgentString.orEmpty(),
+                                                    pageUrl = url
                                                 )
                                             )
                                         }
@@ -1111,7 +1227,16 @@ fun WebViewContainer(
 
                         // Download Listener
                         setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-                            viewModel.handleDownloadRequest(url, userAgent, contentDisposition, mimetype, contentLength)
+                            viewModel.handleDownloadRequest(
+                                url = url,
+                                userAgent = userAgent,
+                                contentDisposition = contentDisposition,
+                                mimetype = mimetype,
+                                contentLength = contentLength,
+                                originatingTabId = tabId,
+                                originatingProfileId = effectiveProfileId,
+                                isPrivateOrigin = isPrivate
+                            )
                         }
 
                         // Custom WebViewClient with Render Process Crash Protection and Custom Error Page
@@ -1213,7 +1338,14 @@ fun WebViewContainer(
                                 super.doUpdateVisitedHistory(view, url, isReload)
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
-                                    viewModel.onUrlChanged(tabId, it)
+                                    // History-API (SPA) route changes arrive
+                                    // here without a page load; the ViewModel
+                                    // records them as visits.
+                                    viewModel.onUrlChanged(
+                                        tabId,
+                                        it,
+                                        fromHistoryUpdate = !isReload
+                                    )
                                 }
                             }
 
@@ -1232,11 +1364,11 @@ fun WebViewContainer(
                                         view?.evaluateJavascript(script, null)
                                     }
                                 }
-                                url?.let {
-                                    viewModel.onPageFinished(tabId, it)
-                                }
-                                view?.title?.let {
-                                    viewModel.onTitleChanged(tabId, it)
+                                url?.let { finishedUrl ->
+                                    viewModel.onPageFinished(tabId, finishedUrl, view?.title)
+                                    view?.title?.let { pageTitle ->
+                                        viewModel.onTitleChanged(tabId, pageTitle, finishedUrl)
+                                    }
                                 }
                                 viewModel.onNavigationStateChanged(
                                     tabId = tabId,
@@ -1323,7 +1455,17 @@ fun WebViewContainer(
                                         description = description
                                     )
                                     if (!fallbackUrl.isNullOrBlank()) {
-                                        view?.loadUrl(fallbackUrl)
+                                        val cleanFallback = UrlSanitizer.sanitize(
+                                            fallbackUrl, currentStripTrackingParams
+                                        )
+                                        val headers = privacySignalHeaders(
+                                            currentSendPrivacySignals, cleanFallback
+                                        )
+                                        if (headers.isNotEmpty()) {
+                                            view?.loadUrl(cleanFallback, headers)
+                                        } else {
+                                            view?.loadUrl(cleanFallback)
+                                        }
                                         return
                                     }
 
@@ -1400,7 +1542,14 @@ fun WebViewContainer(
                                 request: WebResourceRequest?
                             ): Boolean {
                                 val uri = request?.url ?: return false
-                                return handleUrlOverride(view, uri.toString())
+                                return handleUrlOverride(
+                                    view = view,
+                                    url = uri.toString(),
+                                    isMainFrame = request.isForMainFrame,
+                                    method = request.method ?: "GET",
+                                    hasGesture = request.hasGesture(),
+                                    referer = request.requestHeaders?.get("Referer")
+                                )
                             }
 
                             @Deprecated("Deprecated in Java")
@@ -1409,7 +1558,32 @@ fun WebViewContainer(
                                 return handleUrlOverride(view, url)
                             }
 
-                            private fun handleUrlOverride(view: WebView?, url: String): Boolean {
+                            private fun loadWithPrivacyHeaders(
+                                view: WebView?,
+                                targetUrl: String,
+                                referer: String?
+                            ) {
+                                val headers = privacySignalHeaders(
+                                    currentSendPrivacySignals, targetUrl
+                                ).toMutableMap()
+                                if (!referer.isNullOrBlank()) {
+                                    headers["Referer"] = referer
+                                }
+                                if (headers.isNotEmpty()) {
+                                    view?.loadUrl(targetUrl, headers)
+                                } else {
+                                    view?.loadUrl(targetUrl)
+                                }
+                            }
+
+                            private fun handleUrlOverride(
+                                view: WebView?,
+                                url: String,
+                                isMainFrame: Boolean = true,
+                                method: String = "GET",
+                                hasGesture: Boolean = false,
+                                referer: String? = null
+                            ): Boolean {
                                 val sanitizedUrl = UrlSanitizer.sanitize(url, currentStripTrackingParams)
                                 // Route HTTP links through the ViewModel so Prefer HTTPS can
                                 // retry the original address when the upgrade is unavailable.
@@ -1421,7 +1595,7 @@ fun WebViewContainer(
                                         if (upgradedUrl == null) {
                                             android.widget.Toast.makeText(context, "HTTPS-only mode blocked this insecure link", android.widget.Toast.LENGTH_SHORT).show()
                                         } else {
-                                            view?.loadUrl(upgradedUrl)
+                                            loadWithPrivacyHeaders(view, upgradedUrl, referer)
                                         }
                                     }
                                     return true
@@ -1432,7 +1606,8 @@ fun WebViewContainer(
                                     return true
                                 }
                                 if (secureUrl != url) {
-                                    view?.loadUrl(secureUrl)
+                                    // Sanitized/upgraded reload keeps privacy headers.
+                                    loadWithPrivacyHeaders(view, secureUrl, referer)
                                     return true
                                 }
                                 if (sanitizedUrl.startsWith("file://", ignoreCase = true)) {
@@ -1442,9 +1617,24 @@ fun WebViewContainer(
                                         (sanitizedUrl.startsWith(safeOfflineRoot) && !sanitizedUrl.removePrefix(safeOfflineRoot).contains('/'))
                                     return !allowed
                                 }
-                                if (sanitizedUrl.startsWith("http://", ignoreCase = true) || 
-                                    sanitizedUrl.startsWith("https://", ignoreCase = true) ||
-                                    sanitizedUrl.startsWith("about:", ignoreCase = true) ||
+                                if (sanitizedUrl.startsWith("http://", ignoreCase = true) ||
+                                    sanitizedUrl.startsWith("https://", ignoreCase = true)) {
+                                    // In-page navigation: intercept user-gesture
+                                    // main-frame GETs so Sec-GPC/DNT headers are
+                                    // sent. Non-gesture navigations (JS
+                                    // redirects, server redirect chains) are left
+                                    // to WebView to avoid breaking history/POST
+                                    // semantics; they still get the JS privacy
+                                    // signals (navigator.globalPrivacyControl).
+                                    if (isMainFrame && method.equals("GET", ignoreCase = true) &&
+                                        hasGesture && currentSendPrivacySignals
+                                    ) {
+                                        loadWithPrivacyHeaders(view, secureUrl, referer)
+                                        return true
+                                    }
+                                    return false
+                                }
+                                if (sanitizedUrl.startsWith("about:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("javascript:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("data:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("blob:", ignoreCase = true)) {
@@ -1464,7 +1654,17 @@ fun WebViewContainer(
                                             val parsedIntent = android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
                                             val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
                                             if (!fallbackUrl.isNullOrBlank()) {
-                                                view?.loadUrl(fallbackUrl)
+                                                val cleanFallback = UrlSanitizer.sanitize(
+                                                    fallbackUrl, currentStripTrackingParams
+                                                )
+                                                val headers = privacySignalHeaders(
+                                                    currentSendPrivacySignals, cleanFallback
+                                                )
+                                                if (headers.isNotEmpty()) {
+                                                    view?.loadUrl(cleanFallback, headers)
+                                                } else {
+                                                    view?.loadUrl(cleanFallback)
+                                                }
                                                 return true
                                             }
                                         } catch (ex: Exception) { }
@@ -1504,24 +1704,78 @@ fun WebViewContainer(
                                 // redirects, and disable third-party cookies on it.
                                 WebViewProfileManager.applyToWebView(popup, effectiveProfileId)
                                 WebViewProfileManager.configureCookies(popup, effectiveProfileId, currentBlockThirdPartyCookies)
-                                popup.settings.javaScriptEnabled = false
-                                popup.settings.domStorageEnabled = false
+                                // JS + DOM storage on: OAuth popups commonly
+                                // open about:blank, write/redirect via script,
+                                // and need storage to complete the flow. The
+                                // popup stays bound to the originating profile
+                                // (private popups stay private).
+                                popup.settings.javaScriptEnabled = true
+                                popup.settings.domStorageEnabled = true
                                 popup.settings.allowFileAccess = false
                                 popup.settings.allowContentAccess = false
+                                popup.settings.setSupportMultipleWindows(false)
                                 view?.settings?.userAgentString?.let { popup.settings.userAgentString = it }
                                 var opened = false
+                                val popupHandler = Handler(Looper.getMainLooper())
 
-                                fun routePopupUrl(url: String) {
-                                    if (opened || url.isBlank() || url == "about:blank") return
-                                    if (!url.startsWith("http://", ignoreCase = true) &&
-                                        !url.startsWith("https://", ignoreCase = true)
-                                    ) return
-                                    opened = true
-                                    viewModel.openLinkInNewTab(url, openInBackground = false, isPrivate = isPrivate)
+                                fun destroyPopup() {
+                                    popupHandler.removeCallbacksAndMessages(popup)
                                     try {
                                         popup.stopLoading()
                                         popup.destroy()
                                     } catch (_: Throwable) { }
+                                }
+
+                                fun routePopupUrl(url: String) {
+                                    if (opened || url.isBlank()) return
+                                    // about:blank is the OAuth staging page:
+                                    // keep the popup alive until script
+                                    // navigates it to the real URL.
+                                    if (url == "about:blank") return
+                                    if (url.startsWith("http://", ignoreCase = true) ||
+                                        url.startsWith("https://", ignoreCase = true)
+                                    ) {
+                                        opened = true
+                                        // NOTE: window.opener/postMessage to the
+                                        // popup page is not preserved once routed
+                                        // to a real tab (the tab is a different
+                                        // WebView). Flows that only need the
+                                        // redirect + cookies work; opener-polling
+                                        // flows are a known limitation.
+                                        viewModel.openLinkInNewTab(url, openInBackground = false, isPrivate = isPrivate)
+                                        destroyPopup()
+                                        return
+                                    }
+                                    if (url.startsWith("javascript:", ignoreCase = true) ||
+                                        url.startsWith("data:", ignoreCase = true) ||
+                                        url.startsWith("blob:", ignoreCase = true)
+                                    ) {
+                                        return
+                                    }
+                                    // External schemes (tel:, mailto:, intent:)
+                                    opened = true
+                                    try {
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW, Uri.parse(url)
+                                        ).apply {
+                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Throwable) { }
+                                    destroyPopup()
+                                }
+
+                                popup.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
+                                    viewModel.handleDownloadRequest(
+                                        url = url,
+                                        userAgent = userAgent,
+                                        contentDisposition = contentDisposition,
+                                        mimetype = mimetype,
+                                        contentLength = contentLength,
+                                        originatingTabId = tabId,
+                                        originatingProfileId = effectiveProfileId,
+                                        isPrivateOrigin = isPrivate
+                                    )
                                 }
 
                                 popup.webViewClient = object : WebViewClient() {
@@ -1540,6 +1794,20 @@ fun WebViewContainer(
                                         return true
                                     }
                                 }
+                                popup.webChromeClient = object : WebChromeClient() {
+                                    override fun onCloseWindow(window: WebView?) {
+                                        destroyPopup()
+                                    }
+                                }
+                                // A popup that never navigates (abandoned
+                                // about:blank) is reaped instead of leaking.
+                                popupHandler.postAtTime(
+                                    {
+                                        if (!opened) destroyPopup()
+                                    },
+                                    popup,
+                                    android.os.SystemClock.uptimeMillis() + 60_000
+                                )
                                 transport.webView = popup
                                 resultMsg.sendToTarget()
                                 return true
@@ -1553,6 +1821,9 @@ fun WebViewContainer(
                                     icon = icon,
                                     isPrivate = isPrivate
                                 )
+                                // Persist faviconUrl on the tab row so the tab
+                                // manager can show it after restart.
+                                viewModel.onFaviconLoaded(tabId, view?.url)
                             }
 
                             override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
@@ -1726,7 +1997,7 @@ fun WebViewContainer(
 
                             override fun onReceivedTitle(view: WebView?, title: String?) {
                                 super.onReceivedTitle(view, title)
-                                title?.let { viewModel.onTitleChanged(tabId, it) }
+                                title?.let { viewModel.onTitleChanged(tabId, it, view?.url) }
                             }
 
                             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -1770,13 +2041,19 @@ fun WebViewContainer(
                         webViewRef = this
                         MediaSessionManager.registerWebView(tabId, this)
                         if (initialUrl.isNotBlank() && initialUrl != "about:blank") {
-                            if (sendPrivacySignals &&
-                                (initialUrl.startsWith("http://", ignoreCase = true) ||
-                                    initialUrl.startsWith("https://", ignoreCase = true))
-                            ) {
-                                loadUrl(initialUrl, mapOf("Sec-GPC" to "1", "DNT" to "1"))
+                            // Tab-restore load is sanitized like any other
+                            // navigation (tracking params persisted by an
+                            // older session must not be re-sent).
+                            val cleanInitialUrl = UrlSanitizer.sanitize(
+                                initialUrl, currentStripTrackingParams
+                            )
+                            val headers = privacySignalHeaders(
+                                sendPrivacySignals, cleanInitialUrl
+                            )
+                            if (headers.isNotEmpty()) {
+                                loadUrl(cleanInitialUrl, headers)
                             } else {
-                                loadUrl(initialUrl)
+                                loadUrl(cleanInitialUrl)
                             }
                         }
                     }
