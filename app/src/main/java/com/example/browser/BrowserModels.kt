@@ -1,6 +1,7 @@
 package com.example.browser
 
 import android.net.Uri
+import java.net.IDN
 import java.net.URLEncoder
 
 enum class SearchEngine(val displayName: String, val searchUrl: String) {
@@ -87,7 +88,16 @@ data class ContextMenuData(
     val url: String? = null,
     val title: String? = null,
     val imageUrl: String? = null,
-    val type: ContextMenuType = ContextMenuType.LINK
+    val type: ContextMenuType = ContextMenuType.LINK,
+    /** Originating tab/profile at long-press time, so actions (download,
+     *  open-in-tab) keep that attribution even if the mode changes while
+     *  the sheet is open. */
+    val tabId: String? = null,
+    val profileId: String? = null,
+    val isPrivate: Boolean = false,
+    /** Real WebView user agent of the originating tab (never empty). */
+    val userAgent: String = "",
+    val pageUrl: String? = null
 )
 
 enum class OmniboxMatchKind {
@@ -186,6 +196,14 @@ object OmniboxMatcher {
     }
 }
 
+/** Live DownloadManager progress for one recorded download (not persisted). */
+data class DownloadProgressInfo(
+    val percent: Int? = null,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val isPaused: Boolean = false
+)
+
 data class ActiveTabState(
     val id: String,
     val profileId: String,
@@ -250,13 +268,22 @@ object OmniboxBangs {
         val trimmed = input.trim()
         if (!trimmed.startsWith("!") || trimmed.length < 2) return null
 
-        val spaceIdx = trimmed.indexOf(' ')
-        val rawBang = if (spaceIdx >= 0) trimmed.substring(1, spaceIdx) else trimmed.substring(1)
+        // Space or tab separates the bang from its query (pasted text and
+        // hardware keyboards produce tabs).
+        val sepIdx = trimmed.indexOfFirst { it == ' ' || it == '\t' }
+        val rawBang = if (sepIdx >= 0) trimmed.substring(1, sepIdx) else trimmed.substring(1)
         val key = rawBang.lowercase()
         val rule = BANG_MAP[key] ?: return null
-        val query = if (spaceIdx >= 0) trimmed.substring(spaceIdx + 1).trim() else ""
+        val query = if (sepIdx >= 0) trimmed.substring(sepIdx + 1).trim() else ""
         val targetUrl = if (query.isBlank()) {
             rule.homeUrl
+        } else if (rule.searchPrefix.endsWith("/search/")) {
+            // Path-segment bang (!maps): '+' is a literal plus in a path, so
+            // spaces must be %20 and '/' '?' '#' must not break out of the
+            // segment.
+            rule.searchPrefix + URLEncoder.encode(query, "UTF-8")
+                .replace("+", "%20")
+                .replace("%7E", "~")
         } else {
             rule.searchPrefix + URLEncoder.encode(query, "UTF-8")
         }
@@ -270,8 +297,12 @@ object OmniboxBangs {
 }
 
 object UrlUtils {
-    private val URL_REGEX = Regex("^(https?://)?[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+(:[0-9]+)?([/?#].*)?$")
-    private val IP_REGEX = Regex("^(https?://)?[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}(:[0-9]+)?([/?#].*)?$")
+
+    private data class ParsedAuthority(
+        val scheme: String,
+        val hostForUrl: String,
+        val port: Int?
+    )
 
     fun parseInputToUrl(input: String, searchEngine: SearchEngine = SearchEngine.GOOGLE): String {
         val trimmed = input.trim()
@@ -280,7 +311,7 @@ object UrlUtils {
         // Support DuckDuckGo-style !bang shortcuts (!g, !ddg, !w, !yt, !gh, !r, !so, !mdn, etc.)
         OmniboxBangs.resolve(trimmed)?.let { return it.resolvedUrl }
 
-        if (trimmed.startsWith("http://", ignoreCase = true) || 
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("file://", ignoreCase = true) ||
             trimmed.startsWith("about:", ignoreCase = true) ||
@@ -288,18 +319,218 @@ object UrlUtils {
             return trimmed
         }
 
-        // Check if user entered localhost
-        if (trimmed.startsWith("localhost", ignoreCase = true)) {
-            return "http://$trimmed"
+        // Any remaining whitespace means this is a search phrase, not a host.
+        if (trimmed.any { it.isWhitespace() }) {
+            return searchEngine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
         }
 
-        // If it looks like a domain or IP (e.g. example.com or 192.168.1.1)
-        if (trimmed.contains(".") && !trimmed.contains(" ") && (URL_REGEX.matches(trimmed) || IP_REGEX.matches(trimmed))) {
-            return "https://$trimmed"
+        val authorityEnd = trimmed.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            .let { if (it < 0) trimmed.length else it }
+        val authority = trimmed.substring(0, authorityEnd)
+        val rest = trimmed.substring(authorityEnd)
+
+        val parsed = parseAuthority(authority, hasRest = rest.isNotEmpty())
+            ?: return searchEngine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
+
+        return buildString {
+            append(parsed.scheme).append("://").append(parsed.hostForUrl)
+            if (parsed.port != null) append(':').append(parsed.port)
+            append(rest)
+        }
+    }
+
+    /**
+     * True when [input] looks like a navigable URL/host rather than a search
+     * phrase. Used to keep URL-like text out of remote search suggestions and
+     * to validate bookmark edits without silently turning plain text into a
+     * search URL.
+     */
+    fun looksLikeUrl(input: String): Boolean {
+        val trimmed = input.trim()
+        if (trimmed.isBlank() || trimmed.any { it.isWhitespace() }) return false
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("file://", ignoreCase = true) ||
+            trimmed.startsWith("about:", ignoreCase = true) ||
+            trimmed.startsWith("data:", ignoreCase = true) ||
+            trimmed.startsWith("blob:", ignoreCase = true)) {
+            return true
+        }
+        if (trimmed.contains("://")) return true
+        val authorityEnd = trimmed.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            .let { if (it < 0) trimmed.length else it }
+        val authority = trimmed.substring(0, authorityEnd)
+        val rest = trimmed.substring(authorityEnd)
+        return parseAuthority(authority, hasRest = rest.isNotEmpty()) != null
+    }
+
+    /**
+     * Validates a user-edited bookmark URL. Returns the normalized URL, or
+     * null when the text is not a URL (plain text must not silently become a
+     * search-engine URL in the bookmark collection).
+     */
+    fun validateBookmarkUrl(input: String): String? {
+        val trimmed = input.trim()
+        if (trimmed.isBlank()) return null
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") ||
+            lower.startsWith("blob:") || lower.startsWith("about:")) {
+            return null
+        }
+        if (!looksLikeUrl(trimmed)) return null
+        val parsed = parseInputToUrl(trimmed)
+        val parsedLower = parsed.lowercase()
+        return if (parsedLower.startsWith("http://") || parsedLower.startsWith("https://") ||
+            parsedLower.startsWith("file://")) {
+            parsed
+        } else {
+            null
+        }
+    }
+
+    private fun parseAuthority(authority: String, hasRest: Boolean): ParsedAuthority? {
+        if (authority.isBlank()) return null
+        // user@host without a scheme is an email address / search text here,
+        // never a navigation (credential-in-URL is not typed by hand safely).
+        if (authority.contains('@')) return null
+
+        // Bracketed IPv6: [::1], [2001:db8::1]:8080
+        if (authority.startsWith("[")) {
+            val close = authority.indexOf(']')
+            if (close < 0) return null
+            val inside = authority.substring(1, close)
+            if (!isValidIpv6(inside)) return null
+            val tail = authority.substring(close + 1)
+            val port = when {
+                tail.isEmpty() -> null
+                tail.startsWith(":") -> parsePort(tail.substring(1)) ?: return null
+                else -> return null
+            }
+            val scheme = if (isLoopbackIpv6(inside)) "http" else "https"
+            return ParsedAuthority(scheme, "[$inside]", port)
         }
 
-        // Otherwise perform search with the selected search engine
-        return searchEngine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
+        // Bare IPv6 without brackets (only unambiguous with several colons
+        // and no path/port split possible).
+        if (authority.count { it == ':' } >= 2) {
+            if (!isValidIpv6(authority)) return null
+            val scheme = if (isLoopbackIpv6(authority)) "http" else "https"
+            return ParsedAuthority(scheme, "[$authority]", null)
+        }
+
+        val hostRaw: String
+        val port: Int?
+        val colonIdx = authority.lastIndexOf(':')
+        if (colonIdx >= 0) {
+            hostRaw = authority.substring(0, colonIdx)
+            port = parsePort(authority.substring(colonIdx + 1)) ?: return null
+        } else {
+            hostRaw = authority
+            port = null
+        }
+        if (hostRaw.isBlank()) return null
+
+        // Trailing dot is a valid FQDN spelling (example.com.); normalize it
+        // away. "localhostfoo.com" is a normal domain, not localhost.
+        val hadTrailingDot = hostRaw.endsWith(".")
+        val host = hostRaw.removeSuffix(".")
+        if (host.isBlank() || host.startsWith(".") || host.contains("..")) return null
+
+        if (host.equals("localhost", ignoreCase = true)) {
+            return ParsedAuthority("http", "localhost", port)
+        }
+
+        if (isValidIpv4(host)) {
+            val scheme = if (host.startsWith("127.")) "http" else "https"
+            return ParsedAuthority(scheme, host, port)
+        }
+        // All-numeric dotted text that is not a valid IPv4 (999.1.1.1,
+        // 1.2.3.4.5) is a search, not a host.
+        if (host.all { it.isDigit() || it == '.' }) return null
+
+        val labels = host.split('.')
+        if (labels.size == 1) {
+            // Single-label intranet host: only navigate when the user gave a
+            // port, a path/query, or an explicit trailing dot; a bare word
+            // stays a search.
+            if (port == null && !hasRest && !hadTrailingDot) return null
+            val ascii = toAsciiHost(host) ?: return null
+            if (!isValidHostLabels(ascii.split('.'))) return null
+            return ParsedAuthority("http", ascii.lowercase(), port)
+        }
+
+        val ascii = toAsciiHost(host) ?: return null
+        val asciiLabels = ascii.split('.')
+        if (!isValidHostLabels(asciiLabels)) return null
+        // TLD must not be all-numeric (that was an IP lookalike).
+        if (asciiLabels.last().all { it.isDigit() }) return null
+        return ParsedAuthority("https", ascii.lowercase(), port)
+    }
+
+    private fun parsePort(text: String): Int? {
+        if (text.isEmpty() || !text.all { it.isDigit() }) return null
+        val value = text.toIntOrNull() ?: return null
+        return value.takeIf { it in 1..65535 }
+    }
+
+    private fun isValidIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it.isDigit() } &&
+                (part == "0" || !part.startsWith("0")) &&
+                (part.toIntOrNull() ?: -1) in 0..255
+        }
+    }
+
+    private fun isValidIpv6(text: String): Boolean {
+        if (text.isBlank() || !text.contains(':')) return false
+        // Zone ids (%25eth0) are not navigable from the omnibox.
+        if (text.contains('%')) return false
+        val doubleColonCount = text.split("::").size - 1
+        if (doubleColonCount > 1) return false
+        val groups = text.split(':')
+        var groupCount = 0
+        for ((index, group) in groups.withIndex()) {
+            if (group.isEmpty()) continue
+            if (group.contains('.')) {
+                // Embedded IPv4 tail, only as the last group.
+                if (index != groups.lastIndex || !isValidIpv4(group)) return false
+                groupCount += 2
+            } else {
+                if (group.length > 4 || !group.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+                    return false
+                }
+                groupCount++
+            }
+        }
+        return if (doubleColonCount == 1) groupCount < 8 else groupCount == 8
+    }
+
+    private fun isLoopbackIpv6(text: String): Boolean {
+        val normalized = text.lowercase()
+        return normalized == "::1" || normalized == "0:0:0:0:0:0:0:1"
+    }
+
+    private fun toAsciiHost(host: String): String? {
+        return try {
+            // IDN conversion per label so unicode domains (münchen.de)
+            // become punycode; already-ASCII hosts pass through.
+            host.split('.').joinToString(".") { label ->
+                if (label.all { it.code < 128 }) label else IDN.toASCII(label)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isValidHostLabels(labels: List<String>): Boolean {
+        if (labels.isEmpty()) return false
+        return labels.all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                !label.startsWith("-") && !label.endsWith("-") &&
+                label.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+        }
     }
 
     fun extractDomain(url: String): String {
@@ -317,8 +548,8 @@ object UrlUtils {
 
     /** Matches a site exception against the site itself and its subdomains. */
     fun isSameOrSubdomain(host: String, domain: String): Boolean {
-        val normalizedHost = host.trim().lowercase().removePrefix("www.")
-        val normalizedDomain = domain.trim().lowercase().removePrefix("www.")
+        val normalizedHost = host.trim().lowercase().removePrefix("www.").removeSuffix(".")
+        val normalizedDomain = domain.trim().lowercase().removePrefix("www.").removeSuffix(".")
         if (normalizedHost.isBlank() || normalizedDomain.isBlank()) return false
         return normalizedHost == normalizedDomain || normalizedHost.endsWith(".$normalizedDomain")
     }
@@ -326,10 +557,17 @@ object UrlUtils {
     /** Returns null when an HTTP navigation is disallowed by the selected policy. */
     fun applyHttpsMode(url: String, mode: HttpsMode): String? {
         if (!url.startsWith("http://", ignoreCase = true)) return url
+        // Loopback / localhost / single-label intranet hosts have no public
+        // TLS endpoint to upgrade to; upgrading them only breaks local dev
+        // and router pages. HTTPS-only still blocks them explicitly below
+        // only for public hosts.
+        val host = extractDomain(url).lowercase().removeSuffix(".")
+        val isLocalHost = host == "localhost" || host.startsWith("127.") ||
+            host == "::1" || !host.contains('.')
         return when (mode) {
             HttpsMode.NORMAL -> url
-            HttpsMode.PREFER_HTTPS -> "https://" + url.substringAfter("://")
-            HttpsMode.HTTPS_ONLY -> null
+            HttpsMode.PREFER_HTTPS -> if (isLocalHost) url else "https://" + url.substringAfter("://")
+            HttpsMode.HTTPS_ONLY -> if (isLocalHost) url else null
         }
     }
 }

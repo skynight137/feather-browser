@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.HistoryItem
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -33,14 +35,29 @@ fun HistoryScreen(
     onDeleteHistoryItem: (Long) -> Unit,
     onClearAllHistory: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSearchHistory: ((String) -> Flow<List<HistoryItem>>)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showClearConfirmation by remember { mutableStateOf(false) }
 
-    val filteredHistory = remember(history, searchQuery) {
-        if (searchQuery.isBlank()) history
-        else history.filter {
+    // DAO-backed search over the whole profile history, not just the
+    // loaded window. Falls back to filtering the loaded list.
+    var daoResults by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
+    LaunchedEffect(searchQuery, onSearchHistory) {
+        val query = searchQuery.trim()
+        if (query.isBlank() || onSearchHistory == null) {
+            daoResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(200)
+        onSearchHistory(query).collect { daoResults = it }
+    }
+
+    val filteredHistory = when {
+        searchQuery.isBlank() -> history
+        onSearchHistory != null -> daoResults
+        else -> history.filter {
             it.title.contains(searchQuery, ignoreCase = true) || it.url.contains(searchQuery, ignoreCase = true)
         }
     }

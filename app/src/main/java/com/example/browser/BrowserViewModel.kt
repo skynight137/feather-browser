@@ -4,10 +4,14 @@ import android.app.Application
 import android.app.DownloadManager
 import android.content.ContentUris
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
@@ -29,10 +33,17 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        /** ~5 MB of bookmark HTML/JSON is far beyond any real collection. */
+        const val MAX_BOOKMARK_IMPORT_CHARS = 5_000_000
+        const val MAX_INLINE_DOWNLOAD_BYTES = 32L * 1024 * 1024
+    }
 
     private val context: Context get() = getApplication()
     private val database = AppDatabase.getDatabase(context)
@@ -154,6 +165,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // Guard history writes by tab + URL so History remains useful instead of filling
     // with duplicate entries.
     private val recordedHistoryUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    // Latest known URL/title per tab, so history recording can pair them
+    // correctly regardless of which WebView callback arrives first.
+    private val latestUrlByTab = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val latestTitleByTab = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastFinishedUrlByTab = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val loadingTabs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val historyRecordJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    // Tabs whose next finished load is an explicit reload and must count as
+    // a fresh visit even though the URL is unchanged.
+    private val forceHistoryOnFinish = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    // Private-session generation: bumped on every enter/exit so a delayed
+    // clear from a previous session can never wipe a re-entered session.
+    private val privateGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    private var pendingPrivateClearJob: kotlinx.coroutines.Job? = null
+    // Snapshot of the ending session's tab/download ids, so a delayed clear
+    // never deletes tabs/downloads created by a newer private session.
+    private var pendingPrivateClearTabIds: List<String> = emptyList()
+    private var pendingPrivateClearDownloadIds: List<Long> = emptyList()
+
+    // Live download progress (percent/paused) keyed by download record id.
+    private val _downloadProgress = MutableStateFlow<Map<Long, DownloadProgressInfo>>(emptyMap())
+    val downloadProgress: StateFlow<Map<Long, DownloadProgressInfo>> = _downloadProgress.asStateFlow()
 
     // Used by Prefer HTTPS to retry the original HTTP address when HTTPS is not
     // available. This is intentionally per-tab so one failed navigation cannot
@@ -278,21 +313,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 httpsFallbackUrls[tabId] = cleanedUrl
             }
             if (!openInBackground) {
-                if (isPrivate && !_isPrivateMode.value) {
-                    _isPrivateMode.value = true
-                    rotatePrivateSeed()
-                    ProfileProxyManager.applyProfileProxy("", context)
-                } else if (!isPrivate && _isPrivateMode.value) {
-                    _isPrivateMode.value = false
-                    restoreProfileProxy()
-                    clearPrivateSessionAsync()
+                // Mode transitions go through the private-session helpers:
+                // opening a private tab from normal force-completes any
+                // pending clear first, and opening a normal tab from
+                // private clears the private session instead of silently
+                // exiting it. A private link opened from private stays
+                // private (no mode flip at all).
+                when {
+                    isPrivate && !_isPrivateMode.value ->
+                        enterPrivateMode { activateTab(newTab, autoDismiss = true) }
+                    !isPrivate && _isPrivateMode.value -> {
+                        exitPrivateMode()
+                        activateTab(newTab, autoDismiss = true)
+                    }
+                    else -> activateTab(newTab, autoDismiss = true)
                 }
-                // The tab Flow may not have emitted the just-inserted tab yet. Activate
-                // it directly so opening a link never shows a blank tab first.
-                activateTab(
-                    tab = newTab,
-                    autoDismiss = true
-                )
             }
         }
     }
@@ -509,10 +544,44 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repository.getHistory(profileId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Downloads for current profile
-    val downloads: StateFlow<List<DownloadItem>> = currentProfileId.flatMapLatest { profileId ->
-        repository.getDownloads(profileId)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // Downloads for the active context: private downloads are recorded
+    // under private_session and are only visible while in private mode;
+    // they never appear in the normal profile's list.
+    val downloads: StateFlow<List<DownloadItem>> =
+        combine(currentProfileId, isPrivateMode) { profileId, isPrivate ->
+            if (isPrivate) WebViewProfileManager.PRIVATE_PROFILE_ID else profileId
+        }.flatMapLatest { profileId ->
+            repository.getDownloads(profileId)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Full-text history search over the whole profile (not just loaded 200). */
+    fun searchHistory(query: String): Flow<List<HistoryItem>> =
+        repository.searchHistory(_currentProfileId.value, query.trim())
+
+    /** Full-text bookmark search over the whole profile. */
+    fun searchBookmarks(query: String): Flow<List<Bookmark>> =
+        repository.searchBookmarks(_currentProfileId.value, query.trim())
+
+    /**
+     * Omnibox local suggestions backed by DAO search, so matches beyond the
+     * loaded history window still surface. Empty in private mode.
+     */
+    fun omniboxLocalSuggestions(query: String): Flow<List<OmniboxLocalSuggestion>> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank() || _isPrivateMode.value) return flowOf(emptyList())
+        val profileId = _currentProfileId.value
+        return combine(
+            repository.searchBookmarks(profileId, trimmed),
+            repository.searchHistory(profileId, trimmed)
+        ) { bookmarkMatches, historyMatches ->
+            OmniboxMatcher.matchLocalSuggestions(
+                query = trimmed,
+                bookmarks = bookmarkMatches,
+                history = historyMatches,
+                isPrivateMode = false
+            )
+        }
+    }
 
     // Custom Shortcuts & Top Visited Sites
     val customShortcuts: StateFlow<List<CustomShortcut>> = currentProfileId.flatMapLatest { profileId ->
@@ -585,7 +654,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // Is Current URL Bookmarked
     val isCurrentUrlBookmarked: StateFlow<Boolean> = combine(bookmarks, _activeTabState) { bList, tab ->
         val url = tab?.url ?: ""
-        if (url.isBlank()) false else bList.any { it.url == url }
+        if (url.isBlank()) {
+            false
+        } else {
+            val normalized = BookmarkExportHelper.normalizeUrlForDedupe(url)
+            bList.any { BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
@@ -596,7 +670,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             // Private tab metadata is session-only. Do not resurrect old private
             // tabs after the process has been recreated.
             repository.clearPrivateTabs()
+            // Private download records from a previous process must not
+            // survive either (the files themselves are public Downloads).
+            repository.deleteDownloadRecordsOnly(WebViewProfileManager.PRIVATE_PROFILE_ID)
             repository.initializeDefaultProfilesIfNeeded()
+            // Restore the last active profile. A locked (device-auth)
+            // profile is never restored silently; fall back to default.
+            val lastProfileId = preferences.getLastProfileId()
+            if (!lastProfileId.isNullOrBlank() && lastProfileId != _currentProfileId.value) {
+                val lastProfile = repository.getProfile(lastProfileId)
+                if (lastProfile != null && !lastProfile.requireDeviceAuth) {
+                    _currentProfileId.value = lastProfileId
+                    applyProfileSettings(lastProfile)
+                } else {
+                    preferences.setLastProfileId(_currentProfileId.value)
+                }
+            }
             repository.initializeDefaultShortcutsIfNeeded("default_personal")
             loadTabsForProfile(_currentProfileId.value)
             if (isWeatherOnNewTab.value) {
@@ -690,7 +779,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         val currentTabId = _activeTabId.value
                         val existingTab = tabs.find { it.id == currentTabId }
                         if (existingTab == null) {
-                            selectTab(tabs.first().id, autoDismiss = false)
+                            // Restore the most recently accessed tab; the
+                            // list itself stays in stable creation order.
+                            val mostRecent = tabs.maxByOrNull { it.lastAccessedAt } ?: tabs.first()
+                            selectTab(mostRecent.id, autoDismiss = false)
                         } else {
                             val curState = _activeTabState.value
                             if (curState == null || curState.id != existingTab.id) {
@@ -720,6 +812,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val wasPrivate = _isPrivateMode.value
         _isPrivateMode.value = false
         _currentProfileId.value = profileId
+        preferences.setLastProfileId(profileId)
         profiles.value.firstOrNull { it.id == profileId }?.let(::applyProfileSettings)
         _activeTabId.value = ""
         _activeTabState.value = null
@@ -732,20 +825,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Ends a private session: removes its tab rows, then clears the isolated WebKit
-     * profile once Compose has detached the private WebViews.
+     * Ends a private session: removes its tab rows and download records,
+     * then clears the isolated WebKit profile once Compose has detached the
+     * private WebViews. The generation guard ensures a delayed clear never
+     * wipes a session that was re-entered during the delay; re-entry
+     * force-completes the pending clear first (see [enterPrivateMode]).
      */
     private fun clearPrivateSessionAsync() {
+        val generationAtExit = privateGeneration.incrementAndGet()
+        pendingPrivateClearJob?.cancel()
+        val tabIds = privateTabs.value.map { it.id }
+        val downloadIds = downloads.value
+            .filter { it.profileId == WebViewProfileManager.PRIVATE_PROFILE_ID }
+            .map { it.id }
+        pendingPrivateClearTabIds = tabIds
+        pendingPrivateClearDownloadIds = downloadIds
         rotatePrivateSeed()
-        viewModelScope.launch {
-            repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
+        pendingPrivateClearJob = viewModelScope.launch {
             repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            tabIds.forEach { repository.deleteTab(it) }
+            downloadIds.forEach { repository.deleteDownloadRecordOnly(it) }
             delay(500)
+            if (privateGeneration.get() != generationAtExit || _isPrivateMode.value) {
+                // A new private session started meanwhile; its storage must
+                // not be wiped by this stale clear.
+                return@launch
+            }
             WebViewProfileManager.clearProfileData(
                 context,
                 WebViewProfileManager.PRIVATE_PROFILE_ID
             )
+            pendingPrivateClearJob = null
+            pendingPrivateClearTabIds = emptyList()
+            pendingPrivateClearDownloadIds = emptyList()
         }
     }
 
@@ -774,6 +887,49 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+     * Enters private mode, first force-completing any pending clear from a
+     * previous session so old cookies/storage cannot bleed into the new
+     * session and the new session cannot be wiped by the old clear.
+     * [onReady] runs after the mode flag is set (and any forced clear done).
+     */
+    private fun enterPrivateMode(onReady: () -> Unit) {
+        privateGeneration.incrementAndGet()
+        val pending = pendingPrivateClearJob
+        pendingPrivateClearJob = null
+        if (pending != null && pending.isActive) {
+            pending.cancel()
+            val tabIds = pendingPrivateClearTabIds
+            val downloadIds = pendingPrivateClearDownloadIds
+            pendingPrivateClearTabIds = emptyList()
+            pendingPrivateClearDownloadIds = emptyList()
+            viewModelScope.launch {
+                tabIds.forEach { repository.deleteTab(it) }
+                downloadIds.forEach { repository.deleteDownloadRecordOnly(it) }
+                WebViewProfileManager.clearProfileData(
+                    context,
+                    WebViewProfileManager.PRIVATE_PROFILE_ID
+                )
+                _isPrivateMode.value = true
+                rotatePrivateSeed()
+                ProfileProxyManager.applyProfileProxy("", context)
+                onReady()
+            }
+        } else {
+            _isPrivateMode.value = true
+            rotatePrivateSeed()
+            ProfileProxyManager.applyProfileProxy("", context)
+            onReady()
+        }
+    }
+
+    /** Leaves private mode and clears the session (never a silent exit). */
+    private fun exitPrivateMode() {
+        if (!_isPrivateMode.value) return
+        _isPrivateMode.value = false
+        restoreProfileProxy()
+        clearPrivateSessionAsync()
+    }
+
     fun switchToNextProfile() {
         val list = profiles.value
         if (list.size <= 1) return
@@ -791,34 +947,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun togglePrivateMode() {
-        val newPrivate = !_isPrivateMode.value
-        _isPrivateMode.value = newPrivate
-        _activeTabId.value = ""
-        _activeTabState.value = null
-
-        if (newPrivate) {
-            rotatePrivateSeed()
-            ProfileProxyManager.applyProfileProxy("", context)
-            viewModelScope.launch {
-                val privTabs = privateTabs.value
-                if (privTabs.isEmpty()) {
-                    createNewTab(profileId = "private_session", isPrivate = true)
-                } else {
-                    selectTab(privTabs.first().id)
+        if (!_isPrivateMode.value) {
+            _activeTabId.value = ""
+            _activeTabState.value = null
+            enterPrivateMode {
+                viewModelScope.launch {
+                    val privTabs = privateTabs.value
+                    if (privTabs.isEmpty()) {
+                        createNewTab(profileId = "private_session", isPrivate = true)
+                    } else {
+                        val mostRecent = privTabs.maxByOrNull { it.lastAccessedAt } ?: privTabs.first()
+                        selectTab(mostRecent.id)
+                    }
                 }
             }
         } else {
-            restoreProfileProxy()
-            // Restore normal profile tabs
+            _activeTabId.value = ""
+            _activeTabState.value = null
+            // Private browsing ends when the mode is left: discard its tabs
+            // and isolated storage instead of resurrecting them later. Flip
+            // the mode first so tab selection sees the normal tab list.
+            exitPrivateMode()
             val normal = _normalTabs.value
             if (normal.isNotEmpty()) {
-                selectTab(normal.first().id)
+                val mostRecent = normal.maxByOrNull { it.lastAccessedAt } ?: normal.first()
+                selectTab(mostRecent.id)
             } else {
                 createNewTab(profileId = _currentProfileId.value, isPrivate = false)
             }
-            // Private browsing ends when the mode is left: discard its tabs and its
-            // isolated cookie/storage jar instead of silently resurrecting them later.
-            clearPrivateSessionAsync()
         }
         dismissSheet()
     }
@@ -921,16 +1077,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         setBarsVisible(true)
         _activeTabId.value = tab.id
         val navigation = navigationStates[tab.id]
+        // Restored tabs are sanitized before display/load so tracking
+        // parameters persisted by an older session do not ride along.
+        val displayUrl = UrlSanitizer.sanitize(tab.url, stripTrackingParams.value)
         _activeTabState.value = ActiveTabState(
             id = tab.id,
             profileId = tab.profileId,
-            url = tab.url,
+            url = displayUrl,
             title = tab.title.ifBlank { if (tab.url.isBlank()) "New Tab" else tab.url },
             faviconUrl = tab.faviconUrl,
             canGoBack = navigation?.first ?: false,
             canGoForward = navigation?.second ?: false,
             blockedCount = ContentBlocker.getBlockCountForTab(tab.id),
-            isSecure = tab.url.isBlank() || tab.url == "about:blank" || UrlUtils.isHttps(tab.url),
+            isSecure = displayUrl.isBlank() || displayUrl == "about:blank" || UrlUtils.isHttps(displayUrl),
             isPrivate = tab.isPrivate,
             isDesktopMode = tab.isDesktopMode
         )
@@ -943,13 +1102,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         isPrivate: Boolean = _isPrivateMode.value,
         autoDismiss: Boolean = true
     ) {
+        val cleanUrl = UrlSanitizer.sanitize(url, stripTrackingParams.value)
         viewModelScope.launch {
             val tabId = UUID.randomUUID().toString()
             val newTab = BrowserTab(
                 id = tabId,
                 profileId = profileId,
-                url = url,
-                title = if (url.isBlank()) "New Tab" else url,
+                url = cleanUrl,
+                title = if (cleanUrl.isBlank()) "New Tab" else cleanUrl,
                 isPrivate = isPrivate
             )
             repository.saveTab(newTab)
@@ -969,6 +1129,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 isPrivate = _isPrivateMode.value
             )
         activateTab(tab, autoDismiss)
+        // Persist last-accessed so restart restores this tab. Order is by
+        // creation (rowid), so this never makes the tab jump in the list.
+        viewModelScope.launch {
+            repository.updateTabLastAccessed(tabId, System.currentTimeMillis())
+        }
     }
 
     /**
@@ -986,7 +1151,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (tab.isPrivate) return
         if (tab.url.isBlank() || tab.url == "about:blank") return
         _recentlyClosedTabs.update { existing ->
-            (listOf(tab) + existing.filterNot { it.id == tab.id }).take(10)
+            // Cap is per profile: closing tabs in one profile must not evict
+            // another profile's undo history.
+            val sameProfile = (listOf(tab) + existing.filter {
+                it.profileId == tab.profileId && it.id != tab.id
+            }).take(10)
+            val otherProfiles = existing.filter { it.profileId != tab.profileId }
+            sameProfile + otherProfiles
+        }
+    }
+
+    /** Batch push for close-all: reopen restores in original tab order. */
+    private fun pushClosedTabsForUndo(tabs: List<BrowserTab>) {
+        val eligible = tabs.filter {
+            !it.isPrivate && it.url.isNotBlank() && it.url != "about:blank"
+        }
+        if (eligible.isEmpty()) return
+        _recentlyClosedTabs.update { existing ->
+            val profileIds = eligible.map { it.profileId }.toSet()
+            val keptOthers = existing.filter { it.profileId !in profileIds }
+            // Per profile, batch first (original order), then older entries.
+            val merged = profileIds.flatMap { profileId ->
+                val batch = eligible.filter { it.profileId == profileId }
+                val older = existing.filter {
+                    it.profileId == profileId && batch.none { b -> b.id == it.id }
+                }
+                (batch + older).take(10)
+            }
+            merged + keptOthers
         }
     }
 
@@ -999,12 +1191,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val restoredTab = candidate.copy(
                 id = UUID.randomUUID().toString(),
+                url = UrlSanitizer.sanitize(candidate.url, stripTrackingParams.value),
                 lastAccessedAt = System.currentTimeMillis(),
                 isPrivate = false
             )
             repository.saveTab(restoredTab)
             activateTab(restoredTab, autoDismiss = false)
         }
+    }
+
+    private fun clearTabRuntimeState(tabId: String) {
+        navigationStates.remove(tabId)
+        recordedHistoryUrls.remove(tabId)
+        latestUrlByTab.remove(tabId)
+        latestTitleByTab.remove(tabId)
+        lastFinishedUrlByTab.remove(tabId)
+        loadingTabs.remove(tabId)
+        forceHistoryOnFinish.remove(tabId)
+        historyRecordJobs.remove(tabId)?.cancel()
+        httpsFallbackUrls.remove(tabId)
+        failedMainFrameUrls.remove(tabId)
+        ContentBlocker.resetTabBlockCount(tabId)
     }
 
     fun closeTab(tabId: String) {
@@ -1027,11 +1234,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 pushClosedTabForUndo(liveTab)
             }
             repository.deleteTab(tabId)
-            navigationStates.remove(tabId)
-            recordedHistoryUrls.remove(tabId)
-            httpsFallbackUrls.remove(tabId)
-            failedMainFrameUrls.remove(tabId)
-            ContentBlocker.resetTabBlockCount(tabId)
+            clearTabRuntimeState(tabId)
             try {
                 if (com.example.media.MediaSessionManager.activeMediaTabId.value == tabId) {
                     com.example.media.MediaSessionManager.onMediaEnded(context, tabId)
@@ -1045,31 +1248,58 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     selectTab(remaining[nextIndex].id, autoDismiss = false)
                 }
             } else {
-                _activeTabId.value = ""
-                _activeTabState.value = null
+                // Closing the last tab leaves a fresh home tab in the same
+                // profile/mode instead of a blank, tab-less browser.
+                val wasPrivate = closedTab?.isPrivate ?: _isPrivateMode.value
+                val profileId = closedTab?.profileId
+                    ?: if (wasPrivate) "private_session" else _currentProfileId.value
+                createNewTab(
+                    profileId = profileId,
+                    isPrivate = wasPrivate,
+                    autoDismiss = false
+                )
             }
         }
     }
 
     fun closeAllTabs() {
         viewModelScope.launch {
-            if (!_isPrivateMode.value) {
-                currentTabs.value.forEach(::pushClosedTabForUndo)
+            val wasPrivate = _isPrivateMode.value
+            if (!wasPrivate) {
+                pushClosedTabsForUndo(currentTabs.value)
             }
             try {
                 com.example.media.MediaSessionManager.stopPlayback(context)
             } catch (e: Throwable) { }
-            val profileId = if (_isPrivateMode.value) "private_session" else _currentProfileId.value
-            repository.clearTabsForProfile(profileId, _isPrivateMode.value)
+            val profileId = if (wasPrivate) "private_session" else _currentProfileId.value
+            repository.clearTabsForProfile(profileId, wasPrivate)
             navigationStates.clear()
             recordedHistoryUrls.clear()
+            latestUrlByTab.clear()
+            latestTitleByTab.clear()
+            lastFinishedUrlByTab.clear()
+            loadingTabs.clear()
+            forceHistoryOnFinish.clear()
+            historyRecordJobs.values.forEach { it.cancel() }
+            historyRecordJobs.clear()
             httpsFallbackUrls.clear()
             failedMainFrameUrls.clear()
-            if (_isPrivateMode.value) {
+            if (wasPrivate) {
+                // Closing all private tabs ends the session's storage too;
+                // the replacement tab starts from a clean jar.
+                privateGeneration.incrementAndGet()
+                pendingPrivateClearJob?.cancel()
+                pendingPrivateClearJob = null
+                repository.deleteDownloadRecordsOnly(WebViewProfileManager.PRIVATE_PROFILE_ID)
                 privacyManager.cleanPrivateSessionData()
             }
             _activeTabId.value = ""
             _activeTabState.value = null
+            createNewTab(
+                profileId = profileId,
+                isPrivate = wasPrivate,
+                autoDismiss = false
+            )
         }
     }
 
@@ -1138,7 +1368,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _webViewActionEvent.emit(WebViewAction.LoadUrl(secureUrl, targetTabId = tabId))
                 val cur = currentTabs.value.find { it.id == tabId }
                 if (cur != null) {
-                    repository.saveTab(cur.copy(url = secureUrl, lastAccessedAt = System.currentTimeMillis()))
+                    repository.saveTab(cur.copy(url = secureUrl))
                 } else {
                     repository.saveTab(
                         BrowserTab(
@@ -1158,6 +1388,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         setBarsVisible(true)
         val tabId = _activeTabId.value
         if (tabId.isNotBlank()) {
+            // An explicit reload counts as a fresh visit once it finishes.
+            forceHistoryOnFinish.add(tabId)
             viewModelScope.launch {
                 val failedUrl = failedMainFrameUrls[tabId]
                 if (!failedUrl.isNullOrBlank()) {
@@ -1206,7 +1438,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _webViewActionEvent.emit(WebViewAction.LoadUrl("about:blank", targetTabId = tabId))
                 val cur = currentTabs.value.find { it.id == tabId }
                 if (cur != null) {
-                    repository.saveTab(cur.copy(url = "", title = "New Tab", lastAccessedAt = System.currentTimeMillis()))
+                    repository.saveTab(cur.copy(url = "", title = "New Tab"))
                 }
             }
         }
@@ -1293,11 +1525,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         if (url.isBlank() || url == "about:blank") {
             recordedHistoryUrls.remove(tabId)
+            latestUrlByTab.remove(tabId)
+            loadingTabs.remove(tabId)
             if (tabId == _activeTabId.value) {
                 _activeTabState.update { it?.copy(isLoading = false, progress = 0) }
             }
             return
         }
+        loadingTabs.add(tabId)
+        latestUrlByTab[tabId] = url
         onUrlChanged(tabId, url)
         if (tabId == _activeTabId.value) {
             _activeTabState.update {
@@ -1310,9 +1546,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun onPageFinished(tabId: String, url: String) {
+    fun onPageFinished(tabId: String, url: String, title: String? = null) {
         if (url.startsWith("https://", ignoreCase = true)) {
             httpsFallbackUrls.remove(tabId)
+        }
+        loadingTabs.remove(tabId)
+        if (url.isNotBlank() && url != "about:blank") {
+            lastFinishedUrlByTab[tabId] = url
+            latestUrlByTab[tabId] = url
+            if (!title.isNullOrBlank() && title != "about:blank") {
+                latestTitleByTab[tabId] = title
+            }
+            // Record on page-finished (paired with the best known title),
+            // not only when a title callback happens to fire.
+            scheduleHistoryRecord(tabId, url)
         }
         if (tabId == _activeTabId.value) {
             _activeTabState.update {
@@ -1356,8 +1603,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun onUrlChanged(tabId: String, url: String) {
+    fun onUrlChanged(tabId: String, url: String, fromHistoryUpdate: Boolean = false) {
         if (url.isBlank() || url == "about:blank") return
+        val previousUrl = latestUrlByTab.put(tabId, url)
         val isSec = UrlUtils.isHttps(url)
         val blocked = ContentBlocker.getBlockCountForTab(tabId)
 
@@ -1372,13 +1620,36 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val cur = currentTabs.value.find { it.id == tabId } ?: repository.getTab(tabId)
             if (cur != null && cur.url != url) {
-                repository.saveTab(cur.copy(url = url, lastAccessedAt = System.currentTimeMillis()))
+                // No lastAccessedAt bump: navigation must not reorder tabs
+                // or steal the restart-restore slot from the selected tab.
+                repository.saveTab(cur.copy(url = url))
             }
+        }
+        // SPA route change: URL changed via history API after the page had
+        // finished loading, with no new page load in progress. Record it
+        // (debounced, so the SPA's title update pairs with the new URL).
+        if (fromHistoryUpdate && url != previousUrl &&
+            !loadingTabs.contains(tabId) &&
+            lastFinishedUrlByTab[tabId] != null &&
+            lastFinishedUrlByTab[tabId] != url
+        ) {
+            lastFinishedUrlByTab[tabId] = url
+            scheduleHistoryRecord(tabId, url)
         }
     }
 
-    fun onTitleChanged(tabId: String, title: String) {
+    fun onTitleChanged(tabId: String, title: String, pageUrl: String? = null) {
         if (title.isBlank() || title == "about:blank") return
+        // Pair the title with the URL the WebView reports for it, not with
+        // whatever URL the tab state happens to hold (title/URL race on
+        // fast navigations and SPA route changes).
+        val url = pageUrl?.takeIf { it.isNotBlank() && it != "about:blank" }
+            ?: latestUrlByTab[tabId]
+            ?: if (tabId == _activeTabId.value) _activeTabState.value?.url else null
+        if (!url.isNullOrBlank()) {
+            latestUrlByTab[tabId] = url
+            latestTitleByTab[tabId] = title
+        }
         if (tabId == _activeTabId.value) {
             val curState = _activeTabState.value
             if (curState?.title != title) {
@@ -1387,30 +1658,74 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             val cur = currentTabs.value.find { it.id == tabId } ?: repository.getTab(tabId)
-            if (cur != null) {
-                if (cur.title != title) {
-                    repository.saveTab(cur.copy(title = title))
-                }
+            if (cur != null && cur.title != title) {
+                repository.saveTab(cur.copy(title = title))
+            }
+        }
+        if (!url.isNullOrBlank()) {
+            scheduleHistoryRecord(tabId, url)
+        }
+    }
 
-                // WebView may report the title more than once during a single
-                // navigation. Record one history visit for the URL, not one
-                // row for every title mutation.
-                val url = if (tabId == _activeTabId.value) {
-                    _activeTabState.value?.url ?: cur.url
-                } else {
-                    cur.url
-                }
-                if (url.isNotBlank() && url != "about:blank" && !cur.isPrivate) {
-                    val previousUrl = recordedHistoryUrls.put(tabId, url)
-                    if (previousUrl != url) {
-                        repository.recordHistory(
-                            profileId = cur.profileId,
-                            title = title,
-                            url = url,
-                            isPrivate = false
-                        )
-                    }
-                }
+    /**
+     * Debounced history recording: page-finished, title, and SPA callbacks
+     * for one navigation collapse into a single visit with the final
+     * URL+title pair. A repeat of the last recorded URL is skipped unless
+     * it was an explicit reload.
+     */
+    private fun scheduleHistoryRecord(tabId: String, url: String) {
+        if (url.isBlank() || url == "about:blank" ||
+            url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("file:")
+        ) {
+            return
+        }
+        historyRecordJobs.remove(tabId)?.cancel()
+        historyRecordJobs[tabId] = viewModelScope.launch {
+            delay(400)
+            // A newer navigation superseded this one while debouncing.
+            if (latestUrlByTab[tabId] != url) return@launch
+            val force = forceHistoryOnFinish.remove(tabId)
+            if (!force && recordedHistoryUrls[tabId] == url) return@launch
+            val cur = currentTabs.value.find { it.id == tabId } ?: repository.getTab(tabId)
+                ?: return@launch
+            if (cur.isPrivate) return@launch
+            // Claim before writing so concurrent callbacks cannot double-record.
+            val previous = recordedHistoryUrls.put(tabId, url)
+            if (!force && previous == url) return@launch
+            val title = latestTitleByTab[tabId]?.takeIf { it.isNotBlank() }
+                ?: cur.title.takeIf { it.isNotBlank() && it != "New Tab" }
+                ?: UrlUtils.extractDomain(url).ifBlank { url }
+            repository.recordHistory(
+                profileId = cur.profileId,
+                title = title,
+                url = url,
+                isPrivate = false
+            )
+        }
+    }
+
+    /** Persists the tab's favicon URL (origin /favicon.ico) on icon load. */
+    fun onFaviconLoaded(tabId: String, pageUrl: String?) {
+        if (pageUrl.isNullOrBlank()) return
+        if (!pageUrl.startsWith("http://", ignoreCase = true) &&
+            !pageUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            return
+        }
+        val uri = runCatching { Uri.parse(pageUrl) }.getOrNull() ?: return
+        val host = uri.host ?: return
+        val faviconUrl = buildString {
+            append(uri.scheme).append("://").append(host)
+            if (uri.port > 0) append(':').append(uri.port)
+            append("/favicon.ico")
+        }
+        if (tabId == _activeTabId.value) {
+            _activeTabState.update { it?.copy(faviconUrl = faviconUrl) }
+        }
+        viewModelScope.launch {
+            val cur = currentTabs.value.find { it.id == tabId } ?: repository.getTab(tabId)
+            if (cur != null && cur.faviconUrl != faviconUrl) {
+                repository.saveTab(cur.copy(faviconUrl = faviconUrl))
             }
         }
     }
@@ -1470,7 +1785,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val bookmarkProfileId = if (tab.isPrivate) _currentProfileId.value else tab.profileId
             val isBm = repository.isBookmarked(bookmarkProfileId, url)
             if (isBm) {
-                val currentBm = bookmarks.value.find { it.url == url }
+                val normalized = BookmarkExportHelper.normalizeUrlForDedupe(url)
+                val currentBm = bookmarks.value.find {
+                    BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized
+                }
                 if (currentBm != null) {
                     repository.deleteBookmark(currentBm)
                     Toast.makeText(context, "Bookmark removed", Toast.LENGTH_SHORT).show()
@@ -1489,9 +1807,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateBookmark(bookmark: Bookmark) {
+        // Plain text must not silently become a search URL in bookmarks.
+        val validatedUrl = UrlUtils.validateBookmarkUrl(bookmark.url)
+        if (validatedUrl == null) {
+            Toast.makeText(context, "Enter a valid URL (e.g. example.com)", Toast.LENGTH_SHORT).show()
+            return
+        }
         viewModelScope.launch {
-            repository.updateBookmark(bookmark)
-            Toast.makeText(context, "Bookmark updated", Toast.LENGTH_SHORT).show()
+            val updated = repository.updateBookmark(bookmark.copy(url = validatedUrl))
+            Toast.makeText(
+                context,
+                if (updated) "Bookmark updated"
+                else "Another bookmark already uses this URL",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1516,7 +1845,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = _activeTabState.value
         if (tabId.isBlank() || tab == null || tab.url.isBlank() || tab.url == "about:blank") return
 
-        val profileId = tab.profileId
+        // Attribute to the originating tab: a private tab's offline archive
+        // is recorded under private_session, never the normal profile.
+        val profileId = if (tab.isPrivate) {
+            WebViewProfileManager.PRIVATE_PROFILE_ID
+        } else {
+            tab.profileId.ifBlank { _currentProfileId.value }
+        }
         val archiveDir = java.io.File(java.io.File(context.filesDir, "offline_pages"), profileId).apply { mkdirs() }
         val baseTitle = (tab.title.takeIf { it.isNotBlank() && it != "New Tab" }
             ?: UrlUtils.extractDomain(tab.url).ifBlank { "page" })
@@ -1622,10 +1957,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return BookmarkExportHelper.exportToNetscapeHtml(bookmarks.value, profileName)
     }
 
+    /**
+     * Imports bookmarks off the main thread. [onComplete] receives the
+     * number of NEW bookmarks added (duplicates excluded), or -1 when the
+     * file exceeds the size cap.
+     */
     fun importBookmarks(rawContent: String, targetProfileId: String = _currentProfileId.value, onComplete: (Int) -> Unit) {
+        if (rawContent.length > MAX_BOOKMARK_IMPORT_CHARS) {
+            onComplete(-1)
+            return
+        }
         viewModelScope.launch {
-            val parsed = BookmarkExportHelper.parseBookmarks(rawContent, targetProfileId)
-            val count = repository.importBookmarks(parsed)
+            val count = withContext(Dispatchers.IO) {
+                val parsed = BookmarkExportHelper.parseBookmarks(rawContent, targetProfileId)
+                repository.importBookmarks(parsed)
+            }
             onComplete(count)
         }
     }
@@ -1648,6 +1994,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun deleteDownloadItem(id: Long) {
         viewModelScope.launch {
             repository.deleteDownloadItem(id)
+            _downloadProgress.update { it - id }
+        }
+    }
+
+    /**
+     * Cancels an in-progress download (removes it from DownloadManager and
+     * deletes the record). Distinct from deleting a completed download,
+     * which removes the finished file.
+     */
+    fun cancelDownloadItem(id: Long) {
+        viewModelScope.launch {
+            repository.deleteDownloadItem(id)
+            _downloadProgress.update { it - id }
+            Toast.makeText(context, "Download cancelled", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1658,6 +2018,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (items.isEmpty()) return
 
         viewModelScope.launch(Dispatchers.IO) {
+            val progress = HashMap<Long, DownloadProgressInfo>()
             items.forEach { item ->
                 val downloadId = runCatching {
                     ContentUris.parseId(Uri.parse(item.fileUri))
@@ -1672,6 +2033,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     } else {
                         val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                         val sizeIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                        val downloadedIndex = cursor.getColumnIndex(
+                            DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
+                        )
+                        val totalBytes = if (sizeIndex >= 0) cursor.getLong(sizeIndex) else -1L
+                        val downloadedBytes = if (downloadedIndex >= 0) {
+                            cursor.getLong(downloadedIndex).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                        if (totalBytes > 0) nextSize = totalBytes
                         when (cursor.getInt(statusIndex)) {
                             DownloadManager.STATUS_SUCCESSFUL -> {
                                 val localUri = manager.getUriForDownloadedFile(downloadId)
@@ -1680,15 +2051,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                                 } else {
                                     nextStatus = "COMPLETED"
                                     nextUri = localUri.toString()
-                                    if (sizeIndex >= 0) {
-                                        nextSize = cursor.getLong(sizeIndex).coerceAtLeast(0L)
-                                    }
                                 }
                             }
                             DownloadManager.STATUS_FAILED -> nextStatus = "FAILED"
+                            DownloadManager.STATUS_PAUSED -> {
+                                nextStatus = "PAUSED"
+                                progress[item.id] = DownloadProgressInfo(
+                                    percent = percentOf(downloadedBytes, totalBytes),
+                                    downloadedBytes = downloadedBytes,
+                                    totalBytes = totalBytes.coerceAtLeast(0L),
+                                    isPaused = true
+                                )
+                            }
                             DownloadManager.STATUS_PENDING,
-                            DownloadManager.STATUS_RUNNING,
-                            DownloadManager.STATUS_PAUSED -> nextStatus = "DOWNLOADING"
+                            DownloadManager.STATUS_RUNNING -> {
+                                nextStatus = "DOWNLOADING"
+                                progress[item.id] = DownloadProgressInfo(
+                                    percent = percentOf(downloadedBytes, totalBytes),
+                                    downloadedBytes = downloadedBytes,
+                                    totalBytes = totalBytes.coerceAtLeast(0L),
+                                    isPaused = false
+                                )
+                            }
                         }
                     }
                 }
@@ -1704,7 +2088,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }
+            _downloadProgress.value = progress
         }
+    }
+
+    private fun percentOf(downloaded: Long, total: Long): Int? {
+        if (total <= 0) return null
+        return ((downloaded * 100) / total).toInt().coerceIn(0, 100)
     }
 
     fun openDownloadedFile(item: DownloadItem) {
@@ -1737,7 +2127,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                             DownloadManager.STATUS_PENDING,
                             DownloadManager.STATUS_RUNNING,
                             DownloadManager.STATUS_PAUSED -> {
-                                Toast.makeText(context, "Download is still in progress", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Download is still in progress or paused", Toast.LENGTH_SHORT).show()
                                 return
                             }
                             DownloadManager.STATUS_FAILED -> {
@@ -1750,7 +2140,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                                     repository.updateDownloadState(
                                         id = item.id,
                                         status = "COMPLETED",
-                                        fileUri = resolvedUri?.toString() ?: storedUri.toString()
+                                        fileUri = resolvedUri?.toString() ?: storedUri.toString(),
+                                        fileSizeBytes = item.fileSizeBytes
                                     )
                                 }
                             }
@@ -1788,13 +2179,100 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Download handler from WebView
-    fun handleDownloadRequest(url: String, userAgent: String, contentDisposition: String, mimetype: String, contentLength: Long) {
-        val filename = URLUtil.guessFileName(url, contentDisposition, mimetype)
+    /**
+     * Download handler from WebView / context menu.
+     *
+     * Attribution comes from the ORIGINATING tab/profile/private flag, never
+     * from whatever mode is current when the download starts: a download
+     * from a private tab is recorded under private_session (visible only in
+     * private mode, records deleted when the session ends) with a warning
+     * that the file itself lands in the public Downloads folder.
+     */
+    fun handleDownloadRequest(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimetype: String,
+        contentLength: Long,
+        originatingTabId: String? = null,
+        originatingProfileId: String? = null,
+        isPrivateOrigin: Boolean? = null
+    ) {
+        val originTab = originatingTabId?.let { tabId ->
+            currentTabs.value.find { it.id == tabId }
+                ?: _activeTabState.value?.takeIf { it.id == tabId }?.let { state ->
+                    BrowserTab(
+                        id = state.id,
+                        profileId = state.profileId,
+                        url = state.url,
+                        title = state.title,
+                        isPrivate = state.isPrivate
+                    )
+                }
+        }
+        val isPrivate = isPrivateOrigin ?: originTab?.isPrivate ?: _isPrivateMode.value
+        val recordProfileId = if (isPrivate) {
+            WebViewProfileManager.PRIVATE_PROFILE_ID
+        } else {
+            originatingProfileId?.takeIf { it.isNotBlank() }
+                ?: originTab?.profileId?.takeIf { it.isNotBlank() }
+                ?: _currentProfileId.value
+        }
+        val cookieProfileId = recordProfileId
+        val resolvedMimeType = mimetype.ifBlank { "application/octet-stream" }
+        val filename = URLUtil.guessFileName(
+            url.substringBefore('?').ifBlank { url },
+            contentDisposition,
+            resolvedMimeType
+        )
+
+        // data: URLs are decoded and saved directly; DownloadManager and
+        // external apps cannot fetch them.
+        if (url.startsWith("data:", ignoreCase = true)) {
+            saveDataUrlDownload(url, filename, resolvedMimeType, recordProfileId, isPrivate)
+            return
+        }
+        // blob: URLs only exist inside the originating page; extract the
+        // bytes through that tab's WebView via JS.
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            val tabId = originatingTabId ?: _activeTabId.value
+            if (tabId.isBlank()) {
+                Toast.makeText(
+                    context,
+                    "Cannot download this blob: originating tab is gone",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+            viewModelScope.launch {
+                _webViewActionEvent.emit(
+                    WebViewAction.ExtractBlobDownload(
+                        blobUrl = url,
+                        filename = filename,
+                        mimeType = resolvedMimeType,
+                        recordProfileId = recordProfileId,
+                        isPrivate = isPrivate,
+                        targetTabId = tabId
+                    )
+                )
+            }
+            Toast.makeText(context, "Preparing download…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) {
+            Toast.makeText(
+                context,
+                "Cannot download this link type",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val cookie = WebViewProfileManager.cookieForUrl(cookieProfileId, url)
+
         if (ProfileProxyManager.isProxyActive()) {
-            // Android's DownloadManager (and external downloaders) cannot use
-            // the per-profile WebView proxy. Say so instead of silently
-            // downloading on a direct connection.
             Toast.makeText(
                 context,
                 "Downloads cannot use the profile proxy and will connect directly",
@@ -1804,12 +2282,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (downloadProvider.value == DownloadProvider.EXTERNAL_APP) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW).apply {
-                    val resolvedType = mimetype.ifBlank { "application/octet-stream" }
-                    setDataAndType(Uri.parse(url), resolvedType)
+                    setDataAndType(Uri.parse(url), resolvedMimeType)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, context.packageName)
+                    // Forward UA + cookies + referer; honoring them is up to
+                    // the external app, so warn when cookies matter.
                     putExtra(android.provider.Browser.EXTRA_HEADERS, Bundle().apply {
-                        putString("User-Agent", userAgent)
+                        if (userAgent.isNotBlank()) putString("User-Agent", userAgent)
+                        if (!cookie.isNullOrBlank()) putString("Cookie", cookie)
+                        originTab?.url?.takeIf { it.isNotBlank() }
+                            ?.let { putString("Referer", it) }
                     })
                 }
                 val chooser = Intent.createChooser(intent, "Download with...").apply {
@@ -1818,7 +2300,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 context.startActivity(chooser)
                 // The external app owns the file and its lifecycle. Do not add a
                 // misleading local record that Feather cannot open or track.
-                Toast.makeText(context, "Opening downloader for $filename...", Toast.LENGTH_SHORT).show()
+                val warning = when {
+                    isPrivate ->
+                        "Private download sent to external app — the file will be public"
+                    !cookie.isNullOrBlank() ->
+                        "Opening downloader for $filename — it may ignore login cookies"
+                    else -> "Opening downloader for $filename..."
+                }
+                Toast.makeText(context, warning, Toast.LENGTH_LONG).show()
                 return
             } catch (e: Exception) {
                 // Fallback to built-in if no external downloader resolved
@@ -1826,17 +2315,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
 
         try {
-            val resolvedMimeType = mimetype.ifBlank { "application/octet-stream" }
             val request = DownloadManager.Request(Uri.parse(url)).apply {
                 setMimeType(resolvedMimeType)
-                addRequestHeader("User-Agent", userAgent)
-                val downloadProfileId = if (_isPrivateMode.value) {
-                    WebViewProfileManager.PRIVATE_PROFILE_ID
-                } else {
-                    _currentProfileId.value
-                }
-                WebViewProfileManager.cookieForUrl(downloadProfileId, url)
-                    ?.let { addRequestHeader("Cookie", it) }
+                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
+                cookie?.let { addRequestHeader("Cookie", it) }
                 setDescription("Downloading $filename")
                 setTitle(filename)
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -1853,19 +2335,150 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
             viewModelScope.launch {
                 repository.recordDownload(
-                    profileId = _currentProfileId.value,
+                    profileId = recordProfileId,
                     url = url,
                     filename = filename,
                     mimeType = resolvedMimeType,
-                    sizeBytes = contentLength,
+                    sizeBytes = contentLength.coerceAtLeast(0L),
                     uri = downloadUri.toString(),
                     status = "DOWNLOADING"
                 )
             }
-            Toast.makeText(context, "Downloading $filename...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                if (isPrivate) {
+                    "Downloading $filename — file will be saved in public Downloads"
+                } else {
+                    "Downloading $filename..."
+                },
+                Toast.LENGTH_LONG
+            ).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Decodes a data: URL and saves it to public Downloads. */
+    private fun saveDataUrlDownload(
+        dataUrl: String,
+        filename: String,
+        mimeType: String,
+        recordProfileId: String,
+        isPrivate: Boolean
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val comma = dataUrl.indexOf(',')
+                if (comma < 0) throw IllegalArgumentException("Malformed data URL")
+                val header = dataUrl.substring(5, comma)
+                val payload = dataUrl.substring(comma + 1)
+                val dataMime = header.substringBefore(';').ifBlank { mimeType }
+                val bytes = if (header.contains("base64", ignoreCase = true)) {
+                    if (payload.length > MAX_INLINE_DOWNLOAD_BYTES * 4 / 3 + 1024) {
+                        throw IllegalArgumentException("File too large to save inline")
+                    }
+                    Base64.decode(payload, Base64.DEFAULT)
+                } else {
+                    Uri.decode(payload).toByteArray(Charsets.UTF_8)
+                }
+                if (bytes.size > MAX_INLINE_DOWNLOAD_BYTES) {
+                    throw IllegalArgumentException("File too large to save inline")
+                }
+                saveBytesDownload(bytes, filename, dataMime, dataUrl.take(64), recordProfileId, isPrivate)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        "Download failed: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    /** Called by the WebView blob-extraction bridge with a data: URL result. */
+    fun onBlobDownloadExtracted(
+        dataUrl: String?,
+        filename: String,
+        mimeType: String,
+        recordProfileId: String,
+        isPrivate: Boolean,
+        error: String? = null
+    ) {
+        if (dataUrl.isNullOrBlank()) {
+            Toast.makeText(
+                context,
+                "Blob download failed: ${error ?: "page could not provide the file"}",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        saveDataUrlDownload(dataUrl, filename, mimeType, recordProfileId, isPrivate)
+    }
+
+    private suspend fun saveBytesDownload(
+        bytes: ByteArray,
+        filename: String,
+        mimeType: String,
+        sourceUrl: String,
+        recordProfileId: String,
+        isPrivate: Boolean
+    ) {
+        val savedUri = writeToPublicDownloads(bytes, filename, mimeType)
+            ?: throw IllegalStateException("Could not write to Downloads")
+        repository.recordDownload(
+            profileId = recordProfileId,
+            url = sourceUrl,
+            filename = filename,
+            mimeType = mimeType,
+            sizeBytes = bytes.size.toLong(),
+            uri = savedUri,
+            status = "COMPLETED"
+        )
+        withContext(Dispatchers.Main) {
+            Toast.makeText(
+                context,
+                if (isPrivate) {
+                    "Saved $filename to public Downloads"
+                } else {
+                    "Downloaded $filename"
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun writeToPublicDownloads(
+        bytes: ByteArray,
+        filename: String,
+        mimeType: String
+    ): String? {
+        val safeName = filename.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "download" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: return null
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: return null
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+            return uri.toString()
+        }
+        @Suppress("DEPRECATION")
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists()) dir.mkdirs()
+        val file = java.io.File(dir, safeName)
+        file.writeBytes(bytes)
+        return Uri.fromFile(file).toString()
     }
 
     // Privacy Shield Whitelist Toggle
@@ -1961,6 +2574,14 @@ sealed class WebViewAction {
     data class SaveOfflineArchive(
         val destinationPath: String,
         val onResult: (String?) -> Unit,
+        override val targetTabId: String? = null
+    ) : WebViewAction()
+    data class ExtractBlobDownload(
+        val blobUrl: String,
+        val filename: String,
+        val mimeType: String,
+        val recordProfileId: String,
+        val isPrivate: Boolean,
         override val targetTabId: String? = null
     ) : WebViewAction()
     data class ExtractReaderContent(

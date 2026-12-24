@@ -41,10 +41,12 @@ object SearchSuggestionService {
         maxResults: Int = 7,
         isPrivateMode: Boolean = false
     ): List<String> {
-        // Never leak keystroke-by-keystroke queries to remote autocomplete servers in Private Mode
-        if (isPrivateMode) return emptyList()
+        // Never leak keystroke-by-keystroke queries to remote autocomplete
+        // servers in Private Mode, and never send URL-like, bang, or
+        // token-like text at all (local suggestions still work for those).
+        if (!shouldSendRemoteSuggestions(query, isPrivateMode)) return emptyList()
         val trimmedQuery = query.trim()
-        if (trimmedQuery.isBlank() || maxResults <= 0) return emptyList()
+        if (maxResults <= 0) return emptyList()
 
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
@@ -84,6 +86,78 @@ object SearchSuggestionService {
             }
         }
     }
+
+
+    /**
+     * Gate for remote autocomplete. Returns false for private mode and for
+     * text that is not a plain search phrase: URLs/hosts, `!bang` commands,
+     * email addresses, and token-like strings (JWTs, long hex/base64 blobs,
+     * `key=value` secrets, UUIDs, phone/card-like digit runs, very long
+     * pastes). Those still get local bookmark/history suggestions.
+     */
+    fun shouldSendRemoteSuggestions(query: String, isPrivateMode: Boolean = false): Boolean {
+        if (isPrivateMode) return false
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return false
+        // Very long input is a paste, not a search phrase being typed.
+        if (trimmed.length > 120) return false
+        // Bang commands resolve locally; the provider must not see them.
+        if (trimmed.startsWith("!")) return false
+        // URL-like text (scheme, host, localhost, IP, host/path).
+        if (UrlUtils.looksLikeUrl(trimmed)) return false
+        if (trimmed.contains("://")) return false
+        // Any whitespace-separated token that looks like a URL/host, or an
+        // email address, poisons the whole query.
+        for (token in trimmed.split(Regex("\\s+"))) {
+            if (token.contains('@')) return false
+            if (UrlUtils.looksLikeUrl(token)) return false
+            if (isTokenLike(token)) return false
+        }
+        val lower = trimmed.lowercase()
+        // key=value secret shapes anywhere in the text.
+        if (SECRET_ASSIGNMENT_REGEX.containsMatchIn(lower)) return false
+        if (lower.contains("bearer ")) return false
+        // Digit runs: phone numbers, card numbers, OTPs with separators.
+        val digitCount = trimmed.count { it.isDigit() }
+        if (digitCount >= 7 && digitCount * 2 >= trimmed.count { !it.isWhitespace() }) {
+            return false
+        }
+        return true
+    }
+
+    private fun isTokenLike(token: String): Boolean {
+        if (token.length < 16) return false
+        // JWT: three base64url segments, header usually starts with eyJ.
+        if (token.count { it == '.' } == 2 &&
+            token.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }) {
+            return true
+        }
+        // UUID.
+        if (UUID_REGEX.matches(token)) return true
+        // Long hex blob (hash / API key).
+        if (token.length >= 24 && token.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+            return true
+        }
+        // Long single token mixing letters+digits with token punctuation and
+        // no word structure: base64/base64url-ish secret. Plain long words
+        // (letters only) and hyphenated phrases stay searchable.
+        val hasLetter = token.any { it.isLetter() }
+        val hasDigit = token.any { it.isDigit() }
+        val hasTokenPunct = token.any { it == '_' || it == '+' || it == '/' || it == '=' }
+        if (token.length >= 20 && hasLetter && hasDigit && hasTokenPunct) return true
+        if (token.length >= 32 && hasLetter && hasDigit &&
+            token.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+            return true
+        }
+        return false
+    }
+
+    private val UUID_REGEX = Regex(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    )
+    private val SECRET_ASSIGNMENT_REGEX = Regex(
+        "(token|secret|password|passwd|api[_-]?key|auth|session|cookie|private[_-]?key)\\s*[:=]"
+    )
 
     /** Parses the response format used by the selected provider. */
     fun parseSuggestionsResponse(

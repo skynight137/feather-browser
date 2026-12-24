@@ -52,13 +52,17 @@ class BrowserRepository(
         database.bookmarkDao().getBookmarksForProfile(profileId)
 
     fun searchBookmarks(profileId: String, query: String): Flow<List<Bookmark>> =
-        database.bookmarkDao().searchBookmarks(profileId, query)
+        database.bookmarkDao().searchBookmarks(profileId, escapeLikeQuery(query))
+
+    /** Escapes LIKE wildcards so %/_ in user text match literally. */
+    private fun escapeLikeQuery(query: String): String =
+        query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     fun getHistory(profileId: String): Flow<List<HistoryItem>> =
         database.historyDao().getHistoryForProfile(profileId)
 
     fun searchHistory(profileId: String, query: String): Flow<List<HistoryItem>> =
-        database.historyDao().searchHistory(profileId, query)
+        database.historyDao().searchHistory(profileId, escapeLikeQuery(query))
 
     fun getDownloads(profileId: String): Flow<List<DownloadItem>> =
         database.downloadDao().getDownloadsForProfile(profileId)
@@ -266,8 +270,30 @@ class BrowserRepository(
     }
 
     suspend fun saveTab(tab: BrowserTab) = withContext(Dispatchers.IO) {
-        database.tabDao().insertTab(tab)
+        // UPDATE existing rows instead of REPLACE-insert: REPLACE assigns a
+        // new rowid, which would move the tab to the end of the stable
+        // creation order, and would resurrect a just-closed tab when a late
+        // WebView callback saves it. New ids insert normally.
+        if (database.tabDao().getTabById(tab.id) != null) {
+            database.tabDao().updateTab(tab)
+        } else {
+            database.tabDao().insertTab(tab)
+        }
     }
+
+    /** Persists last-accessed time without touching tab order. */
+    suspend fun updateTabLastAccessed(tabId: String, timestamp: Long) =
+        withContext(Dispatchers.IO) {
+            val existing = database.tabDao().getTabById(tabId) ?: return@withContext
+            if (existing.lastAccessedAt != timestamp) {
+                database.tabDao().updateTab(existing.copy(lastAccessedAt = timestamp))
+            }
+        }
+
+    suspend fun getProfile(profileId: String): BrowserProfile? =
+        withContext(Dispatchers.IO) {
+            database.profileDao().getProfileById(profileId)
+        }
 
     suspend fun deleteTab(tabId: String) = withContext(Dispatchers.IO) {
         database.tabDao().deleteTabById(tabId)
@@ -311,7 +337,9 @@ class BrowserRepository(
         folderName: String = "Mobile Bookmarks"
     ) = withContext(Dispatchers.IO) {
         val cleanFolder = folderName.trim().ifBlank { "Mobile Bookmarks" }
-        val existing = database.bookmarkDao().getBookmarkByUrl(profileId, url)
+        val normalized = BookmarkExportHelper.normalizeUrlForDedupe(url)
+        val existing = database.bookmarkDao().getBookmarksForProfile(profileId).first()
+            .firstOrNull { BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized }
         if (existing == null) {
             database.bookmarkDao().insertBookmark(
                 Bookmark(profileId = profileId, folderName = cleanFolder, title = title, url = url)
@@ -319,33 +347,62 @@ class BrowserRepository(
         }
     }
 
-    suspend fun updateBookmark(bookmark: Bookmark) = withContext(Dispatchers.IO) {
+    /**
+     * Updates a bookmark unless another bookmark in the same profile already
+     * uses the (normalized) URL. Returns false when rejected as a duplicate.
+     */
+    suspend fun updateBookmark(bookmark: Bookmark): Boolean = withContext(Dispatchers.IO) {
+        val cleanUrl = bookmark.url.trim()
+        val normalized = BookmarkExportHelper.normalizeUrlForDedupe(cleanUrl)
+        val duplicate = database.bookmarkDao().getBookmarksForProfile(bookmark.profileId).first()
+            .any {
+                it.id != bookmark.id &&
+                    BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized
+            }
+        if (duplicate) return@withContext false
         database.bookmarkDao().updateBookmark(
             bookmark.copy(
-                title = bookmark.title.trim().ifBlank { bookmark.url },
-                url = bookmark.url.trim(),
+                title = bookmark.title.trim().ifBlank { cleanUrl },
+                url = cleanUrl,
                 folderName = bookmark.folderName.trim().ifBlank { "Mobile Bookmarks" }
             )
         )
+        true
     }
 
     suspend fun deleteBookmark(bookmark: Bookmark) = withContext(Dispatchers.IO) {
         database.bookmarkDao().deleteBookmark(bookmark)
     }
 
+    /**
+     * Imports only bookmarks not already present (normalized URL, scoped to
+     * each bookmark's profile). Returns the number actually added.
+     */
     suspend fun importBookmarks(bookmarks: List<Bookmark>): Int = withContext(Dispatchers.IO) {
         if (bookmarks.isEmpty()) return@withContext 0
-        database.bookmarkDao().insertBookmarks(bookmarks)
-        bookmarks.size
+        var added = 0
+        for ((profileId, group) in bookmarks.groupBy { it.profileId }) {
+            val existingUrls = database.bookmarkDao()
+                .getBookmarksForProfile(profileId).first().map { it.url }
+            val fresh = BookmarkExportHelper.filterNewBookmarks(existingUrls, group)
+            if (fresh.isNotEmpty()) {
+                database.bookmarkDao().insertBookmarks(fresh)
+                added += fresh.size
+            }
+        }
+        added
     }
 
     suspend fun isBookmarked(profileId: String, url: String): Boolean = withContext(Dispatchers.IO) {
-        database.bookmarkDao().getBookmarkByUrl(profileId, url) != null
+        val normalized = BookmarkExportHelper.normalizeUrlForDedupe(url)
+        database.bookmarkDao().getBookmarksForProfile(profileId).first()
+            .any { BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized }
     }
 
     // History
     suspend fun recordHistory(profileId: String, title: String, url: String, isPrivate: Boolean) = withContext(Dispatchers.IO) {
-        if (!isPrivate && url.isNotBlank() && !url.startsWith("about:") && !url.startsWith("data:")) {
+        if (!isPrivate && url.isNotBlank() && !url.startsWith("about:") && !url.startsWith("data:") &&
+            !url.startsWith("blob:") && !url.startsWith("file:")) {
             database.historyDao().insertHistory(
                 HistoryItem(profileId = profileId, title = title.ifBlank { url }, url = url)
             )
@@ -394,7 +451,28 @@ class BrowserRepository(
         fileUri: String?,
         fileSizeBytes: Long = 0
     ) = withContext(Dispatchers.IO) {
-        database.downloadDao().updateDownloadState(id, status, fileUri, fileSizeBytes)
+        // A non-positive size means "unknown", never "wipe the recorded
+        // size" (opening a completed download used to zero it).
+        val effectiveSize = if (fileSizeBytes > 0) {
+            fileSizeBytes
+        } else {
+            database.downloadDao().getDownloadById(id)?.fileSizeBytes ?: 0L
+        }
+        database.downloadDao().updateDownloadState(id, status, fileUri, effectiveSize)
+    }
+
+    /**
+     * Deletes download records only, leaving the (public) files in place.
+     * Used when a private session ends: its records must not leak into the
+     * normal profile, but the downloaded file is the user's to keep.
+     */
+    suspend fun deleteDownloadRecordsOnly(profileId: String) = withContext(Dispatchers.IO) {
+        database.downloadDao().deleteDownloadsForProfile(profileId)
+    }
+
+    /** Deletes one download record only, leaving the file in place. */
+    suspend fun deleteDownloadRecordOnly(id: Long) = withContext(Dispatchers.IO) {
+        database.downloadDao().deleteDownloadById(id)
     }
 
     // Privacy Exceptions (per profile, subdomain-aware)
