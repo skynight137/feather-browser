@@ -879,7 +879,7 @@ class FeatherUserScriptBridge(
                             }.getOrNull()
                             val allProfiles = runCatching {
                                 val store = androidx.webkit.ProfileStore.getInstance()
-                                store.allProfiles.joinToString(",") { name ->
+                                store.allProfileNames.joinToString(",") { name ->
                                     val len = runCatching {
                                         store.getProfile(name)?.cookieManager
                                             ?.getCookie(url)?.length
