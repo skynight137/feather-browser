@@ -258,4 +258,4 @@ data class UserAgentIdentity(
  * later placed into an HTTP header (downloads, external intents).
  */
 fun sanitizeUserAgent(raw: String?): String =
-    raw.orEmpty().filter { !it.isISOControl() }.trim()
+    raw.orEmpty().map { if (it.isISOControl()) ' ' else it }.joinToString("").replace(Regex("\\s+"), " ").trim()

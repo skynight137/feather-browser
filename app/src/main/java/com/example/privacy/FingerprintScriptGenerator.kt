@@ -371,7 +371,7 @@ object FingerprintScriptGenerator {
                                 // Return a noised COPY: getChannelData hands out
                                 // the live buffer, so writing noise into it
                                 // permanently altered the page's audio (and the
-                                // __feather_noised expando was itself a tell).
+                                // expando marker was itself a tell).
                                 const copy = new Float32Array(buf);
                                 for (let i = 0; i < copy.length; i += 64) {
                                     copy[i] = copy[i] + audioDelta;
