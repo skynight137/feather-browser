@@ -1,10 +1,6 @@
 name: Release
 
 on:
-  push:
-    branches: [ "main" ]
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
@@ -38,8 +34,9 @@ jobs:
       - name: Compute and Increment Version
         id: version_step
         run: |
-          RUN_NUM="${{ github.run_number }}"
-          CALC_CODE=$((100 + RUN_NUM))
+          # Fork pre-release: fixed version above upstream v1.0.162 so it
+          # installs over it (signer still differs; see release notes).
+          CALC_CODE=200
           
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
@@ -145,6 +142,11 @@ jobs:
             exit 1
           fi
 
+          FORK_CERT="704BAC2F288ACE36EAC64B5B57CF6F64FD41C36CE6F4A85C3BE68FDE22BF8E33"
+          if [ "${ACTUAL}" != "${FORK_CERT}" ]; then
+            echo "::error::APK certificate ${ACTUAL} is not the fork certificate ${FORK_CERT}."
+            exit 1
+          fi
           echo "Signing certificate verified: ${ACTUAL}"
 
       - name: Prepare Release Assets
@@ -168,7 +170,7 @@ jobs:
             exit 1
           fi
           cd release-assets
-          sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+          sha256sum "${APK_NAME}" > SHA256SUMS
           echo "apk_name=${APK_NAME}" >> $GITHUB_OUTPUT
 
       - name: Upload APK as Workflow Artifact
@@ -183,17 +185,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.version_step.outputs.tag }}"
-          VER="${{ steps.version_step.outputs.version }}"
-          
-          echo "Publishing release for ${TAG}..."
-          
-          # Delete existing release & tag on GitHub if re-running or updating
-          gh release delete "${TAG}" --yes --cleanup-tag 2>/dev/null || true
-          
-          # Create release and upload all assets with GitHub CLI
-          gh release create "${TAG}" release-assets/* \
-            --title "Feather Browser ${TAG}" \
-            --generate-notes \
-            --latest \
-            --target "${{ github.sha }}"
+          cat > release-notes.md <<'NOTES'
+          Fork pre-release of Feather with Tampermonkey-style **User Scripts** (not an upstream release; upstream PR pending).
 
+          ## What's new
+          - Menu → User Scripts: install from a `.user.js` URL with a review screen (runs-on, grants, @connect), write/edit in the built-in editor, per-script toggle, master switch, update check.
+          - Metadata: @match/@include/@exclude/@exclude-match/@connect/@grant/@run-at/@noframes/@require/@resource/@updateURL/@downloadURL.
+          - GM APIs (GM_* and GM.* promise forms): info, log, storage + value listeners, addStyle, addElement, xmlHttpRequest (@connect enforced), download, notification, openInTab, setClipboard, getResourceText/URL, menu commands (floating menu button), and **GM_cookie**.
+          - GM_cookie talks to the active profile's native CookieManager, so `list` includes HttpOnly cookies page JS cannot see. Android exposes name=value only: domain/path/secure/HttpOnly/SameSite/expiry/session come back null, never guessed. Grant-gated (@grant GM_cookie) + native confirmation per script/site/profile, current site only.
+          - Example cookie-export script (file + webhook): docs/examples/cookie-export.user.js in this repo. Exported cookies can carry your login session — treat the file like a password.
+          - Scripts are global across profiles and never run in private tabs.
+
+          ## Please test
+          1. Install a userscript by URL and via the editor; check @match scoping and the floating menu button.
+          2. GM_setValue/GM_getValue persistence across restart; GM_addStyle; GM_xmlhttpRequest with @connect.
+          3. GM_cookie: install the example export script, confirm the native dialog appears, export to file, verify HttpOnly session cookie name=value pairs are present and attributes are null.
+
+          ## Install warning — signer differs from upstream
+          This APK is signed with the fork key (cert SHA-256 70:4B:AC:2F:28:8A:CE:36:EA:C6:4B:5B:57:CF:6F:64:FD:41:C3:6C:E6:F4:A8:5C:3B:E6:8F:DE:22:BF:8E:33), not the upstream key. Android will refuse to install it over an upstream-signed Feather: uninstall the upstream build first — **that deletes its app data** (profiles, tabs, bookmarks). Version code 200 is above upstream v1.0.162.
+          NOTES
+          gh release delete "${TAG}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "${TAG}" release-assets/* \
+            --title "Feather Browser ${TAG} (fork pre-release: user scripts)" \
+            --notes-file release-notes.md \
+            --prerelease \
+            --target "${{ github.sha }}"
