@@ -341,6 +341,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setWeatherOnNewTab(enabled: Boolean) {
         isWeatherOnNewTab.value = enabled
         preferences.setWeatherOnNewTab(enabled)
+        if (enabled) refreshWeather(forceNetwork = false)
     }
 
     fun setWeatherFahrenheit(fahrenheit: Boolean) {
@@ -349,6 +350,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshWeather(forceNetwork: Boolean = false) {
+        // Weather lookup reveals approximate location; never fetch in private.
+        if (_isPrivateMode.value) return
         viewModelScope.launch {
             weatherRepository.refreshWeather(forceNetwork)
         }
