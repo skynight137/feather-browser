@@ -72,7 +72,14 @@ class BrowserRepository(
     val exceptions: Flow<List<SiteException>> = database.privacyDao().getAllExceptions()
 
     suspend fun saveCustomShortcut(profileId: String, title: String, url: String, id: String? = null) = withContext(Dispatchers.IO) {
-        val shortcutId = id ?: ("sc_" + System.currentTimeMillis())
+        // UUID ids: timestamp ids collided across profiles, and REPLACE on a
+        // colliding id silently moved the other profile's shortcut here.
+        val existing = id?.let { database.shortcutDao().getShortcutById(it) }
+        val shortcutId = if (id != null && (existing == null || existing.profileId == profileId)) {
+            id
+        } else {
+            "sc_" + java.util.UUID.randomUUID().toString()
+        }
         database.shortcutDao().insertShortcut(
             CustomShortcut(
                 id = shortcutId,
@@ -91,7 +98,11 @@ class BrowserRepository(
         database.dismissedShortcutDao().getDismissedUrlsForProfile(profileId)
 
     suspend fun dismissShortcut(profileId: String, url: String) = withContext(Dispatchers.IO) {
-        val id = "dismissed_${profileId}_${url.hashCode()}"
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        val id = "dismissed_${profileId}_$digest"
         database.dismissedShortcutDao().insertDismissedShortcut(
             DismissedShortcut(id = id, profileId = profileId, url = url)
         )
@@ -109,12 +120,14 @@ class BrowserRepository(
             preferences?.markDefaultShortcutsSeeded(profileId)
             return@withContext
         }
+        // Profile-scoped ids: seeding a second profile must not REPLACE-move
+        // the first profile's seeded shortcuts into it.
         val shortcuts = listOf(
-            CustomShortcut("sc_google", profileId, "Google", "https://www.google.com", position = 0),
-            CustomShortcut("sc_youtube", profileId, "YouTube", "https://www.youtube.com", position = 1),
-            CustomShortcut("sc_github", profileId, "GitHub", "https://github.com", position = 2),
-            CustomShortcut("sc_reddit", profileId, "Reddit", "https://www.reddit.com", position = 3),
-            CustomShortcut("sc_wikipedia", profileId, "Wikipedia", "https://www.wikipedia.org", position = 4)
+            CustomShortcut("sc_${profileId}_google", profileId, "Google", "https://www.google.com", position = 0),
+            CustomShortcut("sc_${profileId}_youtube", profileId, "YouTube", "https://www.youtube.com", position = 1),
+            CustomShortcut("sc_${profileId}_github", profileId, "GitHub", "https://github.com", position = 2),
+            CustomShortcut("sc_${profileId}_reddit", profileId, "Reddit", "https://www.reddit.com", position = 3),
+            CustomShortcut("sc_${profileId}_wikipedia", profileId, "Wikipedia", "https://www.wikipedia.org", position = 4)
         )
         for (sc in shortcuts) {
             database.shortcutDao().insertShortcut(sc)
@@ -144,16 +157,31 @@ class BrowserRepository(
                 database.profileDao().updateProfile(prof.copy(fingerprintSeed = generateFingerprintSeed()))
             }
         }
-        // Remove legacy pre-seeded default profiles so the browser ships with the default "personal" profile only
-        val legacyDefaultProfileIds = listOf("work", "university", "testing")
-        for (legacyId in legacyDefaultProfileIds) {
-            database.tabDao().deleteTabsForProfile(legacyId)
-            database.bookmarkDao().deleteBookmarksForProfile(legacyId)
-            database.historyDao().deleteHistoryForProfile(legacyId)
-            deleteDownloadsForProfileInternal(legacyId)
-            database.shortcutDao().deleteShortcutsForProfile(legacyId)
-            database.dismissedShortcutDao().clearDismissedShortcutsForProfile(legacyId)
-            database.profileDao().deleteProfileById(legacyId)
+        // Remove legacy pre-seeded default profiles so the browser ships with
+        // the default "personal" profile only. Guarded: runs once, and a
+        // legacy-id profile that actually holds user data (tabs, bookmarks,
+        // history, downloads, shortcuts) is kept, never wiped.
+        if (preferences?.isLegacyProfileCleanupDone() != true) {
+            val legacyDefaultProfileIds = listOf("work", "university", "testing")
+            for (legacyId in legacyDefaultProfileIds) {
+                if (database.profileDao().getProfileById(legacyId) == null) continue
+                val hasUserData =
+                    database.tabDao().getTabsForProfile(legacyId).first().isNotEmpty() ||
+                        database.bookmarkDao().getBookmarksForProfile(legacyId).first().isNotEmpty() ||
+                        database.historyDao().getHistoryForProfile(legacyId).first().isNotEmpty() ||
+                        database.downloadDao().getDownloadsForProfileOnce(legacyId).isNotEmpty() ||
+                        database.shortcutDao().getShortcutsForProfile(legacyId).first().isNotEmpty()
+                if (hasUserData) continue
+                database.tabDao().deleteTabsForProfile(legacyId)
+                database.bookmarkDao().deleteBookmarksForProfile(legacyId)
+                database.historyDao().deleteHistoryForProfile(legacyId)
+                deleteDownloadsForProfileInternal(legacyId)
+                database.shortcutDao().deleteShortcutsForProfile(legacyId)
+                database.dismissedShortcutDao().clearDismissedShortcutsForProfile(legacyId)
+                database.privacyDao().removeExceptionsForProfile(legacyId)
+                database.profileDao().deleteProfileById(legacyId)
+            }
+            preferences?.markLegacyProfileCleanupDone()
         }
     }
 
@@ -170,14 +198,14 @@ class BrowserRepository(
         proxyUrl: String = "",
         requireDeviceAuth: Boolean = false
     ): BrowserProfile = withContext(Dispatchers.IO) {
-        val id = "profile_" + System.currentTimeMillis()
+        val id = "profile_" + java.util.UUID.randomUUID().toString()
         val profile = BrowserProfile(
             id = id,
             displayName = displayName,
             iconName = iconName,
             colorHex = colorHex,
             fingerprintPreset = fingerprintPreset,
-            customUserAgent = customUserAgent,
+            customUserAgent = com.example.browser.sanitizeUserAgent(customUserAgent),
             adBlockEnabled = adBlockEnabled,
             blockThirdPartyCookies = blockThirdPartyCookies,
             backgroundPlayEnabled = backgroundPlayEnabled,

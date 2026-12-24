@@ -45,12 +45,75 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Session-unlocked profile IDs (for profiles protected with requireDeviceAuth)
     private val unlockedProfileIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val _pendingUnlockProfile = MutableStateFlow<BrowserProfile?>(null)
-    val pendingUnlockProfile: StateFlow<BrowserProfile?> = _pendingUnlockProfile.asStateFlow()
+
+    /**
+     * A device-auth challenge waiting for the UI to run the keyguard prompt.
+     * Every operation on a locked profile goes through this gate — opening,
+     * editing, deleting, and clearing its data — not just switching to it.
+     * [onAuthenticated] runs only after a successful prompt.
+     */
+    data class PendingProfileAuth(
+        val profile: BrowserProfile,
+        val actionLabel: String,
+        val onAuthenticated: () -> Unit
+    )
+
+    private val _pendingProfileAuth = MutableStateFlow<PendingProfileAuth?>(null)
+    val pendingProfileAuth: StateFlow<PendingProfileAuth?> = _pendingProfileAuth.asStateFlow()
+
+    /**
+     * Runs [action] immediately when [profile] is not locked (or already
+     * unlocked this session); otherwise queues a keyguard challenge and runs
+     * it only on success. Fails closed: the UI reports failure when the
+     * device has no screen lock instead of waving the action through.
+     */
+    fun requestProfileAuth(
+        profile: BrowserProfile,
+        actionLabel: String,
+        action: () -> Unit
+    ) {
+        if (!profile.requireDeviceAuth || unlockedProfileIds.contains(profile.id)) {
+            action()
+            return
+        }
+        _pendingProfileAuth.value = PendingProfileAuth(profile, actionLabel, action)
+    }
+
+    fun onProfileAuthResult(authenticated: Boolean) {
+        val pending = _pendingProfileAuth.value ?: return
+        _pendingProfileAuth.value = null
+        if (authenticated) {
+            unlockedProfileIds.add(pending.profile.id)
+            pending.onAuthenticated()
+        } else {
+            Toast.makeText(
+                context,
+                "Authentication required for locked profile",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /** True when [profileId] is locked and not yet unlocked this session. */
+    private fun isProfileLocked(profileId: String): Boolean {
+        val profile = profiles.value.firstOrNull { it.id == profileId } ?: return false
+        return profile.requireDeviceAuth && !unlockedProfileIds.contains(profileId)
+    }
 
     // Is in Temporary Private / Incognito Mode
     private val _isPrivateMode = MutableStateFlow(false)
     val isPrivateMode: StateFlow<Boolean> = _isPrivateMode.asStateFlow()
+
+    // Fingerprint seed for the current private session. Rotated on every
+    // entry into private mode so separate private sessions cannot be
+    // correlated by their canvas/WebGL/audio hash (previously one lazy
+    // process-wide seed was reused for the whole process lifetime).
+    private val _privateFingerprintSeed = MutableStateFlow(repository.generateFingerprintSeed())
+    val privateFingerprintSeed: StateFlow<Long> = _privateFingerprintSeed.asStateFlow()
+
+    private fun rotatePrivateSeed() {
+        _privateFingerprintSeed.value = repository.generateFingerprintSeed()
+    }
 
     // Profiles Flow from DB
     val profiles: StateFlow<List<BrowserProfile>> = repository.profiles
@@ -217,6 +280,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!openInBackground) {
                 if (isPrivate && !_isPrivateMode.value) {
                     _isPrivateMode.value = true
+                    rotatePrivateSeed()
                     ProfileProxyManager.applyProfileProxy("", context)
                 } else if (!isPrivate && _isPrivateMode.value) {
                     _isPrivateMode.value = false
@@ -579,12 +643,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     /** Clears cookies and site storage for one isolated profile. */
     fun clearProfileData(profileId: String) {
+        val profile = profiles.value.firstOrNull { it.id == profileId }
+        if (profile != null && isProfileLocked(profileId)) {
+            requestProfileAuth(profile, "clear data for") { performClearProfileData(profileId) }
+            return
+        }
+        performClearProfileData(profileId)
+    }
+
+    private fun performClearProfileData(profileId: String) {
         WebViewProfileManager.clearProfileData(context, profileId)
         FaviconLoader.clearForProfile(profileId)
         Toast.makeText(context, "Cookies and site data cleared", Toast.LENGTH_SHORT).show()
     }
 
     fun rotateProfileFingerprintSeed(profileId: String) {
+        val profile = profiles.value.firstOrNull { it.id == profileId }
+        if (profile != null && isProfileLocked(profileId)) {
+            requestProfileAuth(profile, "rotate fingerprint for") {
+                rotateProfileFingerprintSeed(profileId)
+            }
+            return
+        }
         viewModelScope.launch {
             val freshSeed = repository.generateFingerprintSeed()
             repository.updateProfileFields(profileId) { it.copy(fingerprintSeed = freshSeed) }
@@ -629,21 +709,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val targetProfile = profiles.value.firstOrNull { it.id == profileId }
-        if (targetProfile?.requireDeviceAuth == true && !unlockedProfileIds.contains(profileId)) {
-            _pendingUnlockProfile.value = targetProfile
+        if (targetProfile != null && isProfileLocked(profileId)) {
+            requestProfileAuth(targetProfile, "open") { performSwitchProfile(profileId) }
             return
         }
         performSwitchProfile(profileId)
-    }
-
-    fun onProfileUnlockResult(profileId: String, authenticated: Boolean) {
-        _pendingUnlockProfile.value = null
-        if (authenticated) {
-            unlockedProfileIds.add(profileId)
-            performSwitchProfile(profileId)
-        } else {
-            Toast.makeText(context, "Authentication required to open locked profile", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun performSwitchProfile(profileId: String) {
@@ -654,6 +724,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _activeTabId.value = ""
         _activeTabState.value = null
         loadTabsForProfile(profileId)
+        viewModelScope.launch {
+            repository.initializeDefaultShortcutsIfNeeded(profileId)
+        }
         if (wasPrivate) clearPrivateSessionAsync()
         dismissSheet()
     }
@@ -663,14 +736,41 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * profile once Compose has detached the private WebViews.
      */
     private fun clearPrivateSessionAsync() {
+        rotatePrivateSeed()
         viewModelScope.launch {
             repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
             repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             delay(500)
             WebViewProfileManager.clearProfileData(
                 context,
                 WebViewProfileManager.PRIVATE_PROFILE_ID
             )
+        }
+    }
+
+    /**
+     * Exit-browser cleanup: removes private tab rows and the private
+     * cookie/storage/cache jar, then invokes [onReadyToFinish]. Exiting
+     * straight from private mode previously left the private jar on disk.
+     */
+    fun exitBrowser(onReadyToFinish: () -> Unit) {
+        val wasPrivate = _isPrivateMode.value
+        _isPrivateMode.value = false
+        rotatePrivateSeed()
+        viewModelScope.launch {
+            repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
+            repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            if (wasPrivate) {
+                // Let Compose detach the private WebViews before clearing.
+                delay(500)
+            }
+            WebViewProfileManager.clearProfileData(
+                context,
+                WebViewProfileManager.PRIVATE_PROFILE_ID
+            )
+            onReadyToFinish()
         }
     }
 
@@ -697,6 +797,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _activeTabState.value = null
 
         if (newPrivate) {
+            rotatePrivateSeed()
             ProfileProxyManager.applyProfileProxy("", context)
             viewModelScope.launch {
                 val privTabs = privateTabs.value
@@ -738,20 +839,41 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 blockThirdPartyCookies = blockThirdPartyCookies.value,
                 backgroundPlayEnabled = enableBackgroundPlay.value
             )
+            repository.initializeDefaultShortcutsIfNeeded(newProfile.id)
             switchProfile(newProfile.id)
         }
     }
 
     fun updateProfile(profile: BrowserProfile) {
+        // Editing a locked profile requires the same authentication as
+        // opening it. (The edit dialog is gated too; this is defense in
+        // depth for any other caller.)
+        val existing = profiles.value.firstOrNull { it.id == profile.id }
+        if (existing != null && isProfileLocked(profile.id)) {
+            requestProfileAuth(existing, "edit") { performUpdateProfile(profile) }
+            return
+        }
+        performUpdateProfile(profile)
+    }
+
+    private fun performUpdateProfile(profile: BrowserProfile) {
         viewModelScope.launch {
             val previous = profiles.value.firstOrNull { it.id == profile.id }
-            val ensuredProfile = if (profile.fingerprintSeed == 0L) {
-                profile.copy(fingerprintSeed = repository.generateFingerprintSeed())
+            val sanitized = profile.copy(
+                customUserAgent = sanitizeUserAgent(profile.customUserAgent)
+            )
+            val ensuredProfile = if (sanitized.fingerprintSeed == 0L) {
+                sanitized.copy(fingerprintSeed = repository.generateFingerprintSeed())
             } else {
-                profile
+                sanitized
             }
-            if (ensuredProfile.requireDeviceAuth) {
-                unlockedProfileIds.add(ensuredProfile.id)
+            // Never auto-unlock here: saving an edit used to mark the profile
+            // unlocked, so anyone could edit a locked profile from the
+            // manager and then open it without authentication. Unlocking
+            // happens only through a successful keyguard prompt. If the lock
+            // was just turned off, drop any stale unlock state.
+            if (!ensuredProfile.requireDeviceAuth) {
+                unlockedProfileIds.remove(ensuredProfile.id)
             }
             repository.updateProfile(ensuredProfile)
             if (_currentProfileId.value == ensuredProfile.id && !_isPrivateMode.value) {
@@ -771,6 +893,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteProfile(profileId: String) {
         if (profileId == WebViewProfileManager.DEFAULT_PROFILE_ID) return // Protect default profile
+        val profile = profiles.value.firstOrNull { it.id == profileId }
+        if (profile != null && isProfileLocked(profileId)) {
+            requestProfileAuth(profile, "delete") { performDeleteProfile(profileId) }
+            return
+        }
+        performDeleteProfile(profileId)
+    }
+
+    private fun performDeleteProfile(profileId: String) {
+        unlockedProfileIds.remove(profileId)
         _recentlyClosedTabs.update { list -> list.filterNot { it.profileId == profileId } }
         viewModelScope.launch {
             repository.deleteProfile(profileId)
@@ -1384,7 +1516,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = _activeTabState.value
         if (tabId.isBlank() || tab == null || tab.url.isBlank() || tab.url == "about:blank") return
 
-        val profileId = _currentProfileId.value
+        val profileId = tab.profileId
         val archiveDir = java.io.File(java.io.File(context.filesDir, "offline_pages"), profileId).apply { mkdirs() }
         val baseTitle = (tab.title.takeIf { it.isNotBlank() && it != "New Tab" }
             ?: UrlUtils.extractDomain(tab.url).ifBlank { "page" })
@@ -1776,9 +1908,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         downloads: Boolean,
         currentProfileOnly: Boolean = true
     ) {
-        val activeProfile = _currentProfileId.value
+        // In private mode, clear-data clears the private session — never the
+        // normal profile behind it, and never "all profiles" from inside a
+        // private session.
+        val inPrivate = _isPrivateMode.value
+        val activeProfile = if (inPrivate) {
+            WebViewProfileManager.PRIVATE_PROFILE_ID
+        } else {
+            _currentProfileId.value
+        }
+        val effectiveCurrentOnly = currentProfileOnly || inPrivate
         if (history) {
-            if (currentProfileOnly) {
+            if (effectiveCurrentOnly) {
                 _recentlyClosedTabs.update { list -> list.filterNot { it.profileId == activeProfile } }
             } else {
                 _recentlyClosedTabs.value = emptyList()
@@ -1791,9 +1932,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 clearCache = cache,
                 clearSiteData = siteData,
                 clearDownloads = downloads,
-                targetProfileId = if (currentProfileOnly) activeProfile else null
+                targetProfileId = if (effectiveCurrentOnly) activeProfile else null
             )
-            val scopeLabel = if (currentProfileOnly) "active profile" else "all profiles"
+            val scopeLabel = when {
+                inPrivate -> "private session"
+                effectiveCurrentOnly -> "active profile"
+                else -> "all profiles"
+            }
             Toast.makeText(context, "Cleared selected data for $scopeLabel", Toast.LENGTH_SHORT).show()
             dismissSheet()
         }

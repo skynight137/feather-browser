@@ -77,7 +77,8 @@ fun BrowserScreen(
     val hideCookieBanners by viewModel.hideCookieBanners.collectAsStateWithLifecycle()
     val pageTextZoom by viewModel.pageTextZoom.collectAsStateWithLifecycle()
     val canReopenClosedTab by viewModel.canReopenClosedTab.collectAsStateWithLifecycle()
-    val pendingUnlockProfile by viewModel.pendingUnlockProfile.collectAsStateWithLifecycle()
+    val pendingProfileAuth by viewModel.pendingProfileAuth.collectAsStateWithLifecycle()
+    val privateFingerprintSeed by viewModel.privateFingerprintSeed.collectAsStateWithLifecycle()
     val activeMediaTabId by MediaSessionManager.activeMediaTabId.collectAsStateWithLifecycle()
 
     var showMenuSheet by remember { mutableStateOf(false) }
@@ -85,35 +86,47 @@ fun BrowserScreen(
     var qrCodePayload by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val authContext = LocalContext.current
-    val pendingProfileRef by rememberUpdatedState(pendingUnlockProfile)
     val deviceAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val target = pendingProfileRef ?: return@rememberLauncherForActivityResult
-        viewModel.onProfileUnlockResult(target.id, result.resultCode == Activity.RESULT_OK)
+        viewModel.onProfileAuthResult(result.resultCode == Activity.RESULT_OK)
     }
 
-    LaunchedEffect(pendingUnlockProfile?.id) {
-        val target = pendingUnlockProfile ?: return@LaunchedEffect
+    LaunchedEffect(pendingProfileAuth) {
+        val pending = pendingProfileAuth ?: return@LaunchedEffect
+        val target = pending.profile
         val keyguard = authContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (keyguard == null || !keyguard.isDeviceSecure) {
-            // If user removed their Android screen lock after locking a profile, unlock gracefully
-            viewModel.onProfileUnlockResult(target.id, true)
+            // Fail closed: without a screen lock there is nothing to
+            // authenticate against, so the locked profile stays locked
+            // instead of being waved through.
+            Toast.makeText(
+                authContext,
+                "Set a device screen lock to access locked profile '${target.displayName}'",
+                Toast.LENGTH_LONG
+            ).show()
+            viewModel.onProfileAuthResult(false)
             return@LaunchedEffect
         }
         @Suppress("DEPRECATION")
         val confirmIntent = keyguard.createConfirmDeviceCredentialIntent(
             "Unlock ${target.displayName}",
-            "Authenticate with your device PIN, pattern, or biometric to open this isolated profile."
+            "Authenticate with your device PIN, pattern, or biometric to " +
+                "${pending.actionLabel} this isolated profile."
         )
         if (confirmIntent != null) {
             try {
                 deviceAuthLauncher.launch(confirmIntent)
             } catch (_: Exception) {
-                viewModel.onProfileUnlockResult(target.id, false)
+                viewModel.onProfileAuthResult(false)
             }
         } else {
-            viewModel.onProfileUnlockResult(target.id, true)
+            Toast.makeText(
+                authContext,
+                "Device authentication is unavailable; locked profile stays locked",
+                Toast.LENGTH_LONG
+            ).show()
+            viewModel.onProfileAuthResult(false)
         }
     }
 
@@ -228,7 +241,9 @@ fun BrowserScreen(
                                     // Top URL Bar
                                     AddressBar(
                                         activeTab = activeTabState,
-                                        currentProfile = currentProfile,
+                                        currentProfile = tabProfile,
+                                    tabProfileId = tab.profileId,
+                                    privateFingerprintSeed = privateFingerprintSeed,
                                         isPrivateMode = isPrivateMode,
                                         tabCount = currentTabs.size,
                                         isBookmarked = isBookmarked,
@@ -426,7 +441,15 @@ fun BrowserScreen(
                 // video playback, and scroll positions are never lost or refreshed on tab switch.
                 for (tab in openTabs) {
                     val isActive = (tab.id == activeTabId && !isHome)
-                    key(tab.id) {
+                    // The tab's own profile, not whichever profile is current
+                    // now: during a profile switch, retained WebViews of the
+                    // old profile must not adopt the new profile's identity,
+                    // cookie jar, or settings. Keying by profileId too makes
+                    // Compose recreate the container if a tab ever changes
+                    // profile instead of reusing the wrong WebView.
+                    val tabProfile = profiles.firstOrNull { it.id == tab.profileId }
+                    val tabIsCurrentProfile = tab.profileId == currentProfile?.id
+                    key(tab.id, tab.profileId) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -439,13 +462,25 @@ fun BrowserScreen(
                                     tabId = tab.id,
                                     initialUrl = tab.url,
                                     isDesktopMode = tab.isDesktopMode,
-                                    isAdBlockEnabled = isAdBlockEnabled,
+                                    isAdBlockEnabled = if (tab.isPrivate || tabIsCurrentProfile) {
+                                        isAdBlockEnabled
+                                    } else {
+                                        tabProfile?.adBlockEnabled ?: isAdBlockEnabled
+                                    },
                                     whitelistedDomains = adBlockExceptions
                                         .filter { it.isAdBlockDisabled && it.profileId == tab.profileId }
                                         .map { it.domain }
                                         .toSet(),
-                                    blockThirdPartyCookies = blockThirdPartyCookies,
-                                    enableBackgroundPlay = enableBackgroundPlay,
+                                    blockThirdPartyCookies = if (tab.isPrivate || tabIsCurrentProfile) {
+                                        blockThirdPartyCookies
+                                    } else {
+                                        tabProfile?.blockThirdPartyCookies ?: blockThirdPartyCookies
+                                    },
+                                    enableBackgroundPlay = if (tab.isPrivate || tabIsCurrentProfile) {
+                                        enableBackgroundPlay
+                                    } else {
+                                        tabProfile?.backgroundPlayEnabled ?: enableBackgroundPlay
+                                    },
                                     httpsMode = httpsMode,
                                     isDarkTheme = isDarkTheme,
                                     currentProfile = currentProfile,
@@ -701,7 +736,9 @@ fun BrowserScreen(
                 onUpdateProfile = { viewModel.updateProfile(it) },
                 onDeleteProfile = { viewModel.deleteProfile(it) },
                 onClearProfileData = { viewModel.clearProfileData(it) },
-                onRotateFingerprintSeed = { viewModel.rotateProfileFingerprintSeed(it) },
+                onRequestEditProfile = { profile, openEditor ->
+                    viewModel.requestProfileAuth(profile, "edit", openEditor)
+                },
                 onDismiss = { viewModel.dismissSheet() }
             )
         } else if (activeSheet == ActiveSheet.PRIVACY_SHIELD) {
@@ -823,7 +860,11 @@ fun BrowserScreen(
             onExitBrowser = {
                 MediaSessionManager.stopPlayback(context)
                 val activity = context as? android.app.Activity
-                activity?.finishAndRemoveTask()
+                // Clear the private jar/rows before finishing so exiting
+                // from private mode leaves nothing behind.
+                viewModel.exitBrowser {
+                    activity?.finishAndRemoveTask()
+                }
             },
             onDismiss = { showMenuSheet = false }
         )

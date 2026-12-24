@@ -33,6 +33,7 @@ class BrowserPreferences(context: Context) {
         private const val KEY_SEND_PRIVACY_SIGNALS = "pref_send_privacy_signals"
         private const val KEY_HIDE_COOKIE_BANNERS = "pref_hide_cookie_banners"
         private const val KEY_DEFAULT_TEXT_ZOOM = "pref_default_text_zoom"
+        private const val KEY_LEGACY_PROFILE_CLEANUP_DONE = "pref_legacy_profile_cleanup_done"
     }
 
     fun getTotalBlockedCount(): Long {
@@ -82,6 +83,13 @@ class BrowserPreferences(context: Context) {
 
     fun wereDefaultShortcutsSeeded(profileId: String): Boolean =
         prefs.getStringSet(KEY_INITIALIZED_SHORTCUT_PROFILES, emptySet())?.contains(profileId) == true
+
+    fun isLegacyProfileCleanupDone(): Boolean =
+        prefs.getBoolean(KEY_LEGACY_PROFILE_CLEANUP_DONE, false)
+
+    fun markLegacyProfileCleanupDone() {
+        prefs.edit().putBoolean(KEY_LEGACY_PROFILE_CLEANUP_DONE, true).apply()
+    }
 
     fun markDefaultShortcutsSeeded(profileId: String) {
         val seeded = prefs.getStringSet(KEY_INITIALIZED_SHORTCUT_PROFILES, emptySet())

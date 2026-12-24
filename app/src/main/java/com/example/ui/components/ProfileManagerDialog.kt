@@ -41,7 +41,11 @@ fun ProfileManagerDialog(
     onUpdateProfile: (BrowserProfile) -> Unit,
     onDeleteProfile: (String) -> Unit,
     onClearProfileData: (String) -> Unit = {},
-    onRotateFingerprintSeed: ((String) -> Unit)? = null,
+    /**
+     * Gate for opening the editor: the caller runs device auth first for a
+     * locked profile and only then invokes the supplied open action.
+     */
+    onRequestEditProfile: (BrowserProfile, () -> Unit) -> Unit = { _, open -> open() },
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -229,7 +233,16 @@ fun ProfileManagerDialog(
 
                                 // Identity edit button
                                 IconButton(
-                                    onClick = { profileToEditFingerprint = profile },
+                                    onClick = {
+                                        // Fresh snapshot at open time (the list
+                                        // row may be stale) and auth-gated for
+                                        // locked profiles.
+                                        val fresh = profiles.firstOrNull { it.id == profile.id }
+                                            ?: profile
+                                        onRequestEditProfile(fresh) {
+                                            profileToEditFingerprint = fresh
+                                        }
+                                    },
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
@@ -281,22 +294,23 @@ fun ProfileManagerDialog(
         )
     }
 
-    // Edit Profile Identity / Fingerprint Dialog
+    // Edit Profile Identity / Fingerprint Dialog. Keyed by profile id so
+    // reopening (or switching the edited profile) always starts from a fresh
+    // snapshot instead of remembered state from a previous edit.
     profileToEditFingerprint?.let { profile ->
-        EditProfileFingerprintDialog(
-            profile = profile,
-            onConfirm = { updated ->
-                onUpdateProfile(updated)
-                profileToEditFingerprint = null
-            },
-            onClearData = {
-                onClearProfileData(profile.id)
-            },
-            onRotateFingerprintSeed = onRotateFingerprintSeed?.let { rotate ->
-                { rotate(profile.id) }
-            },
-            onDismiss = { profileToEditFingerprint = null }
-        )
+        androidx.compose.runtime.key(profile.id) {
+            EditProfileFingerprintDialog(
+                profile = profile,
+                onConfirm = { updated ->
+                    onUpdateProfile(updated)
+                    profileToEditFingerprint = null
+                },
+                onClearData = {
+                    onClearProfileData(profile.id)
+                },
+                onDismiss = { profileToEditFingerprint = null }
+            )
+        }
     }
 
     // Delete Confirmation Dialog
@@ -338,7 +352,6 @@ fun EditProfileFingerprintDialog(
     profile: BrowserProfile,
     onConfirm: (BrowserProfile) -> Unit,
     onClearData: (() -> Unit)? = null,
-    onRotateFingerprintSeed: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -411,7 +424,11 @@ fun EditProfileFingerprintDialog(
 
                 OutlinedTextField(
                     value = customUserAgent,
-                    onValueChange = { if (it.length <= 512) customUserAgent = it },
+                    onValueChange = {
+                        // No CR/LF/control chars in a UA (header injection).
+                        val cleaned = it.filter { ch -> !ch.isISOControl() }
+                        if (cleaned.length <= 512) customUserAgent = cleaned
+                    },
                     label = { Text("Custom User-Agent (optional)") },
                     placeholder = { Text("Leave empty to use the preset") },
                     minLines = 2,
@@ -604,10 +621,13 @@ fun EditProfileFingerprintDialog(
                         }
                         TextButton(
                             onClick = {
+                                // Local only: the new seed is applied on Save
+                                // and discarded on Cancel. Rotating in the
+                                // ViewModel here too double-generated and made
+                                // Cancel unable to cancel.
                                 var next = java.security.SecureRandom().nextLong()
                                 while (next == 0L) next = java.security.SecureRandom().nextLong()
                                 currentSeed = next
-                                onRotateFingerprintSeed?.invoke()
                             }
                         ) {
                             Icon(
@@ -710,7 +730,7 @@ fun EditProfileFingerprintDialog(
                     onConfirm(
                         profile.copy(
                             displayName = displayName.trim().ifBlank { profile.displayName },
-                            customUserAgent = customUserAgent.trim(),
+                            customUserAgent = com.example.browser.sanitizeUserAgent(customUserAgent),
                             fingerprintPreset = selectedPreset.name,
                             adBlockEnabled = adBlockEnabled,
                             blockThirdPartyCookies = blockThirdPartyCookies,

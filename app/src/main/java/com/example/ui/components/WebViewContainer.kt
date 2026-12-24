@@ -201,12 +201,6 @@ private fun removeDocumentStartScripts(webView: WebView) {
     }
 }
 
-private val ephemeralPrivateSeed: Long by lazy {
-    var s = java.security.SecureRandom().nextLong()
-    while (s == 0L) s = java.security.SecureRandom().nextLong()
-    s
-}
-
 private fun installDocumentStartScripts(
     webView: WebView,
     profileId: String,
@@ -554,6 +548,8 @@ fun WebViewContainer(
     httpsMode: HttpsMode,
     isDarkTheme: Boolean,
     currentProfile: BrowserProfile?,
+    tabProfileId: String = currentProfile?.id ?: WebViewProfileManager.DEFAULT_PROFILE_ID,
+    privateFingerprintSeed: Long = 0L,
     viewModel: BrowserViewModel,
     actions: SharedFlow<WebViewAction>,
     isActive: Boolean = true,
@@ -660,10 +656,14 @@ fun WebViewContainer(
     // This is enforced via the ContextThemeWrapper used to create the WebView below.
     val effectiveDark = isDarkTheme
 
+    // Derived from the TAB's profile, never from whichever profile happens
+    // to be current: retained WebViews of another profile (profile-switch
+    // race) keep their own cookie jar/identity instead of adopting the new
+    // current profile's.
     val effectiveProfileId = if (isPrivate) {
         WebViewProfileManager.PRIVATE_PROFILE_ID
     } else {
-        currentProfile?.id ?: WebViewProfileManager.DEFAULT_PROFILE_ID
+        tabProfileId
     }
     val profilePreset = remember(currentProfile?.fingerprintPreset) {
         FingerprintPreset.fromString(currentProfile?.fingerprintPreset)
@@ -671,7 +671,9 @@ fun WebViewContainer(
     val activePreset = if (isPrivate) FingerprintPreset.DEFAULT else profilePreset
     val effectiveCustomUserAgent = if (isPrivate) "" else currentProfile?.customUserAgent
     val effectiveFingerprintSeed = if (isPrivate) {
-        ephemeralPrivateSeed
+        // Rotated by the ViewModel on every private-session entry.
+        privateFingerprintSeed.takeIf { it != 0L }
+            ?: (effectiveProfileId.hashCode().toLong() or 0x100000001L)
     } else {
         (currentProfile?.fingerprintSeed?.takeIf { it != 0L }) ?: (effectiveProfileId.hashCode().toLong() or 0x100000001L)
     }
@@ -708,10 +710,10 @@ fun WebViewContainer(
             }
             when (action) {
                 is WebViewAction.LoadUrl -> {
-                    val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                    val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                    webView.settings.allowFileAccess = action.url.startsWith(safeProfileOffline) ||
-                        (action.url.startsWith(safeOfflineRoot) && !action.url.removePrefix(safeOfflineRoot).contains('/'))
+                    webView.settings.allowFileAccess =
+                        com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                            action.url, context.filesDir, effectiveProfileId
+                        )
                     val headers = if (currentSendPrivacySignals &&
                         (action.url.startsWith("http://", ignoreCase = true) ||
                             action.url.startsWith("https://", ignoreCase = true))
@@ -1152,10 +1154,10 @@ fun WebViewContainer(
                             builtInZoomControls = true
                             displayZoomControls = false
                             textZoom = pageTextZoom.coerceIn(50, 200)
-                            val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                            val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                            allowFileAccess = initialUrl.startsWith(safeProfileOffline) ||
-                                (initialUrl.startsWith(safeOfflineRoot) && !initialUrl.removePrefix(safeOfflineRoot).contains('/'))
+                            allowFileAccess =
+                                com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                                    initialUrl, context.filesDir, effectiveProfileId
+                                )
                             allowContentAccess = false
                             setSupportMultipleWindows(true)
                             mediaPlaybackRequiresUserGesture = false
@@ -1553,10 +1555,11 @@ fun WebViewContainer(
                                     return true
                                 }
                                 if (sanitizedUrl.startsWith("file://", ignoreCase = true)) {
-                                    val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                                    val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                                    val allowed = sanitizedUrl.startsWith(safeProfileOffline) ||
-                                        (sanitizedUrl.startsWith(safeOfflineRoot) && !sanitizedUrl.removePrefix(safeOfflineRoot).contains('/'))
+                                    val allowed =
+                                        com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                                            sanitizedUrl, context.filesDir, effectiveProfileId
+                                        )
+                                    view?.settings?.allowFileAccess = allowed
                                     return !allowed
                                 }
                                 if (sanitizedUrl.startsWith("http://", ignoreCase = true) || 

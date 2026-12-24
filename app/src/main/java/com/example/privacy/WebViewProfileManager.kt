@@ -95,11 +95,16 @@ object WebViewProfileManager {
         }
     }
 
-    /** Clears cookies and site storage for one profile without deleting the profile itself. */
+    /**
+     * Clears cookies, site storage, and the HTTP cache for one profile
+     * without deleting the profile itself. Must be called on the main thread
+     * (cache clearing uses a temporary WebView bound to the profile).
+     */
     fun clearProfileData(context: Context, profileId: String) {
         try {
             if (isDefaultProfile(profileId)) {
                 clearDefaultProfileData()
+                clearProfileCache(context, profileId)
                 return
             }
             if (!isSupported()) return
@@ -110,9 +115,25 @@ object WebViewProfileManager {
             val profile = runCatching { ProfileStore.getInstance().getProfile(name) }.getOrNull()
             if (profile != null) {
                 clearProfileObject(profile)
+                clearProfileCache(context, profileId)
             }
         } catch (t: Throwable) {
             android.util.Log.w("FeatherProfiles", "Unable to clear data for $profileId", t)
+        }
+    }
+
+    /** Clears one profile's Chromium HTTP cache via a temporary bound WebView. */
+    fun clearProfileCache(context: Context, profileId: String) {
+        try {
+            val dummy = WebView(context)
+            try {
+                applyToWebView(dummy, profileId)
+                dummy.clearCache(true)
+            } finally {
+                try { dummy.destroy() } catch (_: Throwable) { }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("FeatherProfiles", "Unable to clear cache for $profileId", t)
         }
     }
 
