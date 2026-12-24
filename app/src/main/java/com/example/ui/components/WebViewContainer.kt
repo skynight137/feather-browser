@@ -68,31 +68,60 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
 }
 
 /**
- * Client hints must agree with the UA: without this, Sec-CH-UA-Mobile stays
- * ?1 and Sec-CH-UA-Platform stays "Android" under a desktop UA. The API
- * has no reset-to-default, so turning desktop off restores mobile/Android
- * hints explicitly.
+ * The identity a tab presents: desktop mode wins, then the profile's
+ * preset/custom UA. Shared by the UA string, native client hints, and the
+ * injected navigator/client-hints script so they cannot contradict.
  */
-private fun applyUserAgentMetadata(settings: WebSettings, desktop: Boolean, defaultUserAgent: String?) {
+private fun identityFor(
+    desktop: Boolean,
+    preset: FingerprintPreset,
+    customUserAgent: String?,
+    defaultUserAgent: String?
+): com.example.browser.UserAgentIdentity =
+    if (desktop) {
+        com.example.browser.UserAgentIdentity.fromUserAgentString(
+            desktopUserAgent(defaultUserAgent),
+            FingerprintPreset.LINUX_WORKSTATION
+        )
+    } else {
+        com.example.browser.UserAgentIdentity.derive(preset, customUserAgent, defaultUserAgent)
+    }
+
+/**
+ * Client hints must agree with the UA and preset: without this,
+ * Sec-CH-UA-Mobile stays ?1 and Sec-CH-UA-Platform stays "Android" under a
+ * desktop/Windows/macOS identity, and brands keep the real Chrome major
+ * under a preset UA. The API has no reset-to-default, so the identity is
+ * always written explicitly (including back to mobile/Android).
+ */
+private fun applyUserAgentMetadata(
+    settings: WebSettings,
+    identity: com.example.browser.UserAgentIdentity,
+    defaultUserAgent: String?
+) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
     try {
-        val major = defaultUserAgent
-            ?.let { Regex("Chrome/(\\d+)").find(it)?.groupValues?.get(1) } ?: "128"
+        val major = identity.chromeMajor
+            ?: defaultUserAgent?.let { Regex("Chrome/(\\d+)").find(it)?.groupValues?.get(1) }
+            ?: "128"
+        val fullVersion = identity.chromeFullVersion ?: "$major.0.0.0"
         val metadata = androidx.webkit.UserAgentMetadata.Builder()
             .setBrandVersionList(
                 listOf(
                     androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Chromium").setMajorVersion(major).setFullVersion("$major.0.0.0").build(),
+                        .setBrand("Chromium").setMajorVersion(major).setFullVersion(fullVersion).build(),
                     androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion("$major.0.0.0").build()
+                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion(fullVersion).build(),
+                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Not_A Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build()
                 )
             )
-            .setPlatform(if (desktop) "Linux" else "Android")
-            .setPlatformVersion("")
-            .setArchitecture(if (desktop) "x86" else "")
-            .setBitness(if (desktop) 64 else 0)
-            .setModel("")
-            .setMobile(!desktop)
+            .setPlatform(identity.uaPlatform)
+            .setPlatformVersion(identity.platformVersion)
+            .setArchitecture(identity.architecture)
+            .setBitness(identity.bitness)
+            .setModel(identity.model)
+            .setMobile(identity.mobile)
             .build()
         WebSettingsCompat.setUserAgentMetadata(settings, metadata)
     } catch (t: Throwable) {
@@ -685,7 +714,16 @@ fun WebViewContainer(
                     if (!ua.isNullOrBlank()) {
                         webView.settings.userAgentString = ua
                     }
-                    applyUserAgentMetadata(webView.settings, action.enabled, defaultUserAgent)
+                    applyUserAgentMetadata(
+                        webView.settings,
+                        identityFor(
+                            action.enabled,
+                            currentPresetState,
+                            currentCustomUserAgentState,
+                            defaultUserAgent
+                        ),
+                        defaultUserAgent
+                    )
                     webView.reload()
                 }
                 is WebViewAction.FindAllAsync -> {
@@ -1088,7 +1126,16 @@ fun WebViewContainer(
                                 activePreset.userAgent.isNotBlank() -> activePreset.userAgent
                                 else -> defaultUserAgent ?: settings.userAgentString
                             }
-                            applyUserAgentMetadata(this, isDesktopMode, defaultUserAgent)
+                            applyUserAgentMetadata(
+                                this,
+                                identityFor(
+                                    isDesktopMode,
+                                    activePreset,
+                                    effectiveCustomUserAgent,
+                                    defaultUserAgent
+                                ),
+                                defaultUserAgent
+                            )
 
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 safeBrowsingEnabled = true
@@ -1832,7 +1879,16 @@ fun WebViewContainer(
                         webView.settings.userAgentString != desiredUserAgent
                     ) {
                         webView.settings.userAgentString = desiredUserAgent
-                        applyUserAgentMetadata(webView.settings, isDesktopMode, defaultUserAgent)
+                        applyUserAgentMetadata(
+                            webView.settings,
+                            identityFor(
+                                isDesktopMode,
+                                activePreset,
+                                effectiveCustomUserAgent,
+                                defaultUserAgent
+                            ),
+                            defaultUserAgent
+                        )
                     }
 
                     // Keep web rendering synchronized with the active browser theme.
