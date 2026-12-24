@@ -196,14 +196,18 @@ jobs:
           - Metadata: @match/@include/@exclude/@exclude-match/@connect/@grant/@run-at/@noframes/@require/@resource/@updateURL/@downloadURL.
           - GM APIs (GM_* and GM.* promise forms): info, log, storage + value listeners, addStyle, addElement, xmlHttpRequest (@connect enforced), download, notification, openInTab, setClipboard, getResourceText/URL, menu commands (floating menu button), and **GM_cookie**.
           - GM_cookie talks to the active profile's native CookieManager, so `list` includes HttpOnly cookies page JS cannot see. Android exposes name=value only: domain/path/secure/HttpOnly/SameSite/expiry/session come back null, never guessed. Grant-gated (@grant GM_cookie) + native confirmation per script/site/profile, current site only.
-          - Example cookie-export script (file + webhook): docs/examples/cookie-export.user.js in this repo. Exported cookies can carry your login session — treat the file like a password.
+          - Example cookie-export script v1.2 (clipboard + webhook, JSON|text format toggle, no file export): docs/examples/cookie-export.user.js in this repo — reinstall/update the script to get v1.2. Exported cookies can carry your login session — treat the export like a password.
           - Scripts are global across profiles and never run in private tabs.
           - Desktop Site mode fixed: 1280px desktop layout viewport, Sec-CH-UA client hints agree with the desktop UA (Linux, not mobile), navigator identity follows desktop, and the desktop UA carries the installed WebView Chrome version instead of stale Chrome/128.
+
+          - Full feature audit fix batch: per-profile site exceptions (Room v8), device-auth gate for locked profiles, proxy fail-closed + private isolation, consistent fingerprint identity/client hints, media bridge origin gate + ownership, private-mode leak fixes (downloads/NTP/.mht), suggestion privacy gate, GPC/DNT on in-page navigations, bookmark import dedupe, history/DAO search, tab restore, download progress/cancel/blob, IME keyboard padding, intents (SEND/WEB_SEARCH/default-browser role), weather/reader/find/error-page/shortcut/favicon fixes. QR scan still absent (generate only).
 
           ## Please test
           1. Install a userscript by URL and via the editor; check @match scoping and the floating menu button.
           2. GM_setValue/GM_getValue persistence across restart; GM_addStyle; GM_xmlhttpRequest with @connect.
-          3. GM_cookie: install/update the example export script (v1.1), confirm the native dialog appears, export to clipboard in JSON and text formats, verify HttpOnly session cookie name=value pairs are present and attributes are null in JSON.
+          3. GM_cookie: install/update the example export script (v1.2), confirm the native dialog appears, export to clipboard in JSON and text formats, verify HttpOnly session cookie name=value pairs are present and attributes are null in JSON.
+
+          Old fork pre-releases are deleted (latest only) — old download links return 404.
 
           ## Install warning — signer differs from upstream
           This APK is signed with the fork key (cert SHA-256 70:4B:AC:2F:28:8A:CE:36:EA:C6:4B:5B:57:CF:6F:64:FD:41:C3:6C:E6:F4:A8:5C:3B:E6:8F:DE:22:BF:8E:33), not the upstream key. Android will refuse to install it over an upstream-signed Feather: uninstall the upstream build first — **that deletes its app data** (profiles, tabs, bookmarks). Version code 200 is above upstream v1.0.162.
