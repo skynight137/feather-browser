@@ -1443,7 +1443,10 @@ fun WebViewContainer(
                                 // user whitelisted, not every subresource host:
                                 // whitelisting example.com must also allow the
                                 // third-party requests that page makes.
-                                val pageHost = com.example.privacy.HostMatching.hostOfUrl(view?.url)
+                                // shouldInterceptRequest runs on a background thread: never
+                                // touch view.url here (crashes). mediaOriginUrl is the
+                                // main-thread-tracked page URL snapshot.
+                                val pageHost = com.example.privacy.HostMatching.hostOfUrl(mediaOriginUrl.get())
                                 val isWhitelisted = pageHost != null &&
                                     currentWhitelistedDomains.any {
                                         com.example.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
