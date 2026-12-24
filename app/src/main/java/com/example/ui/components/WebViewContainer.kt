@@ -66,77 +66,6 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
         ?: return DESKTOP_USER_AGENT
     return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/$major.0.0.0 Safari/537.36"
-<<<<<<< HEAD
-}
-
-/**
- * Client hints must agree with the UA: without this, Sec-CH-UA-Mobile stays
- * ?1 and Sec-CH-UA-Platform stays "Android" under a desktop UA. The API
- * has no reset-to-default, so turning desktop off restores mobile/Android
- * hints explicitly.
- */
-private fun applyUserAgentMetadata(settings: WebSettings, desktop: Boolean, defaultUserAgent: String?) {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
-    try {
-        val major = defaultUserAgent
-            ?.let { Regex("Chrome/(\\d+)").find(it)?.groupValues?.get(1) } ?: "128"
-        val metadata = androidx.webkit.UserAgentMetadata.Builder()
-            .setBrandVersionList(
-                listOf(
-                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Chromium").setMajorVersion(major).setFullVersion("$major.0.0.0").build(),
-                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion("$major.0.0.0").build()
-                )
-            )
-            .setPlatform(if (desktop) "Linux" else "Android")
-            .setPlatformVersion("")
-            .setArchitecture(if (desktop) "x86" else "")
-            .setBitness(if (desktop) 64 else 0)
-            .setModel("")
-            .setMobile(!desktop)
-            .build()
-        WebSettingsCompat.setUserAgentMetadata(settings, metadata)
-    } catch (t: Throwable) {
-        android.util.Log.w("FeatherWebView", "UserAgentMetadata override failed", t)
-    }
-}
-
-/**
- * Desktop layout viewport: pages shipping <meta viewport width=device-width>
- * otherwise stay at device width under a desktop UA. Force a desktop-width
- * layout viewport (1280px) like desktop-site mode in Chrome for Android.
- */
-private const val DESKTOP_VIEWPORT_SCRIPT = """
-(function() {
-  function apply() {
-    try {
-      var meta = document.querySelector('meta[name="viewport"]');
-      if (!meta) {
-        meta = document.createElement('meta');
-        meta.name = 'viewport';
-        (document.head || document.documentElement).appendChild(meta);
-      }
-      meta.setAttribute('content', 'width=1280');
-    } catch (e) {}
-  }
-  apply();
-  document.addEventListener('DOMContentLoaded', apply);
-})();
-"""
-
-private fun isMediaSite(url: String?): Boolean {
-    if (url.isNullOrBlank()) return false
-    val host = try { Uri.parse(url).host?.lowercase() ?: "" } catch (e: Exception) { "" }
-    return host.contains("youtube.com") || host.contains("youtube-nocookie.com") ||
-           host.contains("youtu.be") ||
-           host.contains("soundcloud.com") || host.contains("spotify.com") ||
-           host.contains("twitch.tv") || host.contains("vimeo.com") ||
-           host.contains("bandcamp.com") || host.contains("dailymotion.com") ||
-           host.contains("mixcloud.com") || host.contains("audiomack.com") ||
-           host.contains("deezer.com")
-=======
->>>>>>> feat/userscripts
 }
 
 /** Sec-GPC/DNT headers for a navigation, empty when disabled/non-HTTP. */
@@ -297,12 +226,8 @@ private fun installDocumentStartScripts(
     webRtcProtectionEnabled: Boolean,
     isPrivate: Boolean,
     userScript: String? = null,
-<<<<<<< HEAD
-    isDesktopMode: Boolean = false
-=======
     isDesktopMode: Boolean = false,
     whitelistedDomains: Set<String> = emptySet()
->>>>>>> feat/userscripts
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -932,10 +857,6 @@ fun WebViewContainer(
                     if (!ua.isNullOrBlank()) {
                         webView.settings.userAgentString = ua
                     }
-<<<<<<< HEAD
-                    applyUserAgentMetadata(webView.settings, action.enabled, defaultUserAgent)
-                    webView.reload()
-=======
                     applyUserAgentMetadata(
                         webView.settings,
                         identityFor(
@@ -953,7 +874,6 @@ fun WebViewContainer(
                     } else {
                         webView.reload()
                     }
->>>>>>> feat/userscripts
                 }
                 is WebViewAction.FindAllAsync -> {
                     if (action.query.isNotBlank()) {
@@ -1121,12 +1041,8 @@ fun WebViewContainer(
         effectiveWebRtcProtection,
         isPrivate,
         combinedUserScript,
-<<<<<<< HEAD
-        isDesktopMode
-=======
         isDesktopMode,
         whitelistedDomains
->>>>>>> feat/userscripts
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         if (supportsDocumentStart) {
@@ -1143,12 +1059,8 @@ fun WebViewContainer(
                 webRtcProtectionEnabled = effectiveWebRtcProtection,
                 isPrivate = isPrivate,
                 userScript = combinedUserScript,
-<<<<<<< HEAD
-                isDesktopMode = isDesktopMode
-=======
                 isDesktopMode = isDesktopMode,
                 whitelistedDomains = whitelistedDomains
->>>>>>> feat/userscripts
             )
         }
         val currentUrl = webView.url ?: return@LaunchedEffect
@@ -1312,14 +1224,6 @@ fun WebViewContainer(
                         onScrollChangedListener = { deltaY, scrollY ->
                             viewModel.onWebScroll(deltaY, scrollY)
                         }
-<<<<<<< HEAD
-                        addJavascriptInterface(FeatherMediaBridge(ctx.applicationContext, tabId), "FeatherMediaBridge")
-                        val userScriptBridge = FeatherUserScriptBridge(
-                            java.lang.ref.WeakReference(this),
-                            profileIdProvider = { currentProfileIdRef },
-                            activityContext = ctx
-                        )
-=======
                         addJavascriptInterface(
                             FeatherMediaBridge(
                                 ctx.applicationContext,
@@ -1334,7 +1238,6 @@ fun WebViewContainer(
                             profileIdProvider = { currentProfileIdRef },
                             activityContext = ctx
                         )
->>>>>>> feat/userscripts
                         addJavascriptInterface(userScriptBridge, UserScriptEngine.BRIDGE_NAME)
                         UserScriptManager.registerWebView(this, userScriptBridge)
                         layoutParams = ViewGroup.LayoutParams(
@@ -1473,9 +1376,6 @@ fun WebViewContainer(
                                 activePreset.userAgent.isNotBlank() -> activePreset.userAgent
                                 else -> defaultUserAgent ?: settings.userAgentString
                             }
-<<<<<<< HEAD
-                            applyUserAgentMetadata(this, isDesktopMode, defaultUserAgent)
-=======
                             applyUserAgentMetadata(
                                 this,
                                 identityFor(
@@ -1486,7 +1386,6 @@ fun WebViewContainer(
                                 ),
                                 defaultUserAgent
                             )
->>>>>>> feat/userscripts
 
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 safeBrowsingEnabled = true
@@ -1565,10 +1464,7 @@ fun WebViewContainer(
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
-<<<<<<< HEAD
-=======
                                 mediaOriginUrl.set(url)
->>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     viewModel.onPageStarted(tabId, it)
@@ -1646,10 +1542,7 @@ fun WebViewContainer(
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
-<<<<<<< HEAD
-=======
                                 mediaOriginUrl.set(url)
->>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     // History-API (SPA) route changes arrive
@@ -1665,10 +1558,7 @@ fun WebViewContainer(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
-<<<<<<< HEAD
-=======
                                 mediaOriginUrl.set(url)
->>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 // Fallback for WebViews without document-start
                                 // script support: run user scripts at page
@@ -2379,12 +2269,8 @@ fun WebViewContainer(
                             webRtcProtectionEnabled = effectiveWebRtcProtection,
                             isPrivate = isPrivate,
                             userScript = combinedUserScript,
-<<<<<<< HEAD
-                            isDesktopMode = isDesktopMode
-=======
                             isDesktopMode = isDesktopMode,
                             whitelistedDomains = whitelistedDomains
->>>>>>> feat/userscripts
                         )
 
                         webViewRef = this
@@ -2432,9 +2318,6 @@ fun WebViewContainer(
                         webView.settings.userAgentString != desiredUserAgent
                     ) {
                         webView.settings.userAgentString = desiredUserAgent
-<<<<<<< HEAD
-                        applyUserAgentMetadata(webView.settings, isDesktopMode, defaultUserAgent)
-=======
                         applyUserAgentMetadata(
                             webView.settings,
                             identityFor(
@@ -2445,7 +2328,6 @@ fun WebViewContainer(
                             ),
                             defaultUserAgent
                         )
->>>>>>> feat/userscripts
                     }
 
                     // Keep web rendering synchronized with the active browser theme.
