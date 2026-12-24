@@ -217,8 +217,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!openInBackground) {
                 if (isPrivate && !_isPrivateMode.value) {
                     _isPrivateMode.value = true
+                    ProfileProxyManager.applyProfileProxy("", context)
                 } else if (!isPrivate && _isPrivateMode.value) {
                     _isPrivateMode.value = false
+                    restoreProfileProxy()
+                    clearPrivateSessionAsync()
                 }
                 // The tab Flow may not have emitted the just-inserted tab yet. Activate
                 // it directly so opening a link never shows a blank tab first.
@@ -550,7 +553,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         isAdBlockEnabled.value = profile.adBlockEnabled
         blockThirdPartyCookies.value = profile.blockThirdPartyCookies
         enableBackgroundPlay.value = profile.backgroundPlayEnabled
-        ProfileProxyManager.applyProfileProxy(profile.proxyUrl)
+        // Private mode never inherits the normal profile's proxy: the
+        // override is process-wide, so it is cleared while private and
+        // restored from the profile when private mode ends.
+        if (_isPrivateMode.value) {
+            ProfileProxyManager.applyProfileProxy("", context)
+        } else {
+            ProfileProxyManager.applyProfileProxy(profile.proxyUrl, context)
+        }
+    }
+
+    /** Restores the active normal profile's proxy after private mode ends. */
+    private fun restoreProfileProxy() {
+        val profile = profiles.value.firstOrNull { it.id == _currentProfileId.value }
+        ProfileProxyManager.applyProfileProxy(profile?.proxyUrl ?: "", context)
     }
 
     private fun updateActiveProfile(transform: (BrowserProfile) -> BrowserProfile) {
@@ -681,6 +697,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _activeTabState.value = null
 
         if (newPrivate) {
+            ProfileProxyManager.applyProfileProxy("", context)
             viewModelScope.launch {
                 val privTabs = privateTabs.value
                 if (privTabs.isEmpty()) {
@@ -690,6 +707,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         } else {
+            restoreProfileProxy()
             // Restore normal profile tabs
             val normal = _normalTabs.value
             if (normal.isNotEmpty()) {
@@ -736,8 +754,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 unlockedProfileIds.add(ensuredProfile.id)
             }
             repository.updateProfile(ensuredProfile)
-            if (_currentProfileId.value == ensuredProfile.id) {
-                ProfileProxyManager.applyProfileProxy(ensuredProfile.proxyUrl)
+            if (_currentProfileId.value == ensuredProfile.id && !_isPrivateMode.value) {
+                ProfileProxyManager.applyProfileProxy(ensuredProfile.proxyUrl, context)
             }
             val identityChanged = previous != null &&
                 (previous.fingerprintPreset != ensuredProfile.fingerprintPreset ||
@@ -1641,6 +1659,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // Download handler from WebView
     fun handleDownloadRequest(url: String, userAgent: String, contentDisposition: String, mimetype: String, contentLength: Long) {
         val filename = URLUtil.guessFileName(url, contentDisposition, mimetype)
+        if (ProfileProxyManager.isProxyActive()) {
+            // Android's DownloadManager (and external downloaders) cannot use
+            // the per-profile WebView proxy. Say so instead of silently
+            // downloading on a direct connection.
+            Toast.makeText(
+                context,
+                "Downloads cannot use the profile proxy and will connect directly",
+                Toast.LENGTH_LONG
+            ).show()
+        }
         if (downloadProvider.value == DownloadProvider.EXTERNAL_APP) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW).apply {

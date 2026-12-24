@@ -548,7 +548,7 @@ fun EditProfileFingerprintDialog(
                             text = when {
                                 !isProxyValid -> "Enter a valid proxy (e.g. socks5://127.0.0.1:9050 or http://10.0.0.2:8080)"
                                 !proxySupported -> "Note: WebView proxy override is not supported by this system WebView version"
-                                else -> "Routes this profile's traffic & DNS through SOCKS5 (e.g. Orbot/Tor) or HTTP proxy. Leave empty for direct connection."
+                                else -> "Routes this profile's traffic & DNS through SOCKS5 (e.g. Orbot/Tor) or HTTP proxy. Supports user:pass@host and [IPv6] hosts. Leave empty for direct connection."
                             },
                             fontSize = 10.5.sp
                         )

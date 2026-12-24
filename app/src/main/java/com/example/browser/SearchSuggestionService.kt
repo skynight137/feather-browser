@@ -56,7 +56,10 @@ object SearchSuggestionService {
                     SearchEngine.BING -> BING_SUGGEST_URL + encodedQuery
                     SearchEngine.BRAVE -> BRAVE_SUGGEST_URL + encodedQuery
                 }
+                // Null means a proxy is configured but unusable: fail closed
+                // instead of sending the query on a direct connection.
                 val proxy = ProfileProxyManager.getActiveJavaNetProxy()
+                    ?: return@withContext emptyList()
                 connection = (URL(endpoint).openConnection(proxy) as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 2500

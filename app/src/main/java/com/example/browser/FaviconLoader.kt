@@ -85,7 +85,8 @@ object FaviconLoader {
             "https://$domain/favicon.ico",
             "https://$domain/apple-touch-icon.png"
         )
-        val proxy = ProfileProxyManager.getActiveJavaNetProxy()
+        // Null means a proxy is configured but unusable: fail closed.
+        val proxy = ProfileProxyManager.getActiveJavaNetProxy() ?: return null
 
         for (endpoint in endpoints) {
             var connection: HttpURLConnection? = null
