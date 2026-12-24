@@ -64,6 +64,7 @@ import com.example.data.model.HistoryItem
 import com.example.ui.theme.PrivateModePurple
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Ergonomic Unified Bottom Command Bar for mobile browsing.
@@ -102,7 +103,8 @@ fun UnifiedBottomCommandBar(
     onSwipeTab: ((Boolean) -> Unit)? = null,
     stripTrackingParams: Boolean = true,
     localBookmarks: List<Bookmark> = emptyList(),
-    localHistory: List<HistoryItem> = emptyList()
+    localHistory: List<HistoryItem> = emptyList(),
+    onLocalSearch: ((String) -> Flow<List<OmniboxLocalSuggestion>>)? = null
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
@@ -159,6 +161,18 @@ fun UnifiedBottomCommandBar(
         onEditingChanged?.invoke(false)
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
+    }
+
+    // DAO-backed local suggestions (beyond the loaded history window).
+    var daoLocalMatches by remember { mutableStateOf<List<OmniboxLocalSuggestion>>(emptyList()) }
+    LaunchedEffect(inputText, isEditing, isPrivateMode, onLocalSearch) {
+        val trimmed = inputText.text.trim()
+        if (!isEditing || isPrivateMode || trimmed.isBlank() || onLocalSearch == null) {
+            daoLocalMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(120)
+        onLocalSearch(trimmed).collect { daoLocalMatches = it }
     }
 
     // Real-time search suggestions: Fetch query predictions from the selected search engine
@@ -242,14 +256,18 @@ fun UnifiedBottomCommandBar(
             // Search, Bangs, Clipboard & Local Omnibox Suggestions Overlay above the bottom dock
         val trimmedQuery = inputText.text.trim()
         val bangMatch = remember(trimmedQuery) { OmniboxBangs.resolve(trimmedQuery) }
-        val localMatches = remember(trimmedQuery, localBookmarks, localHistory, isPrivateMode) {
-            OmniboxMatcher.matchLocalSuggestions(
-                query = trimmedQuery,
-                bookmarks = localBookmarks,
-                history = localHistory,
-                isPrivateMode = isPrivateMode,
-                maxResults = 3
-            )
+        val localMatches = if (onLocalSearch != null) {
+            daoLocalMatches.take(3)
+        } else {
+            remember(trimmedQuery, localBookmarks, localHistory, isPrivateMode) {
+                OmniboxMatcher.matchLocalSuggestions(
+                    query = trimmedQuery,
+                    bookmarks = localBookmarks,
+                    history = localHistory,
+                    isPrivateMode = isPrivateMode,
+                    maxResults = 3
+                )
+            }
         }
         val effectiveClip = clipboardCandidate?.takeIf { it != trimmedQuery && it != activeTab?.url }
         val shouldShowSuggestions = isEditing && (

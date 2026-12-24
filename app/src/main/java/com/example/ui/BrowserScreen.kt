@@ -43,6 +43,7 @@ fun BrowserScreen(
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val isBookmarked by viewModel.isCurrentUrlBookmarked.collectAsStateWithLifecycle()
     val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
     val isFindInPageActive by viewModel.isFindInPageActive.collectAsStateWithLifecycle()
@@ -246,7 +247,8 @@ fun BrowserScreen(
                                         onSwipeTab = { next -> viewModel.switchAdjacentTab(next) },
                                         stripTrackingParams = stripTrackingParams,
                                         localBookmarks = bookmarks,
-                                        localHistory = history
+                                        localHistory = history,
+                                        onLocalSearch = { viewModel.omniboxLocalSuggestions(it) }
                                     )
                                 }
                             }
@@ -325,7 +327,8 @@ fun BrowserScreen(
                             onSwipeTab = { next -> viewModel.switchAdjacentTab(next) },
                             stripTrackingParams = stripTrackingParams,
                             localBookmarks = bookmarks,
-                            localHistory = history
+                            localHistory = history,
+                            onLocalSearch = { viewModel.omniboxLocalSuggestions(it) }
                         )
                     } else {
                         BrowserBottomBar(
@@ -600,9 +603,15 @@ fun BrowserScreen(
                 },
                 onImportBookmarks = { content ->
                     viewModel.importBookmarks(content) { count ->
-                        Toast.makeText(context, "Imported $count bookmarks successfully", Toast.LENGTH_SHORT).show()
+                        val message = when {
+                            count < 0 -> "Import failed: file too large"
+                            count == 0 -> "No new bookmarks (all duplicates)"
+                            else -> "Imported $count new bookmarks"
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     }
                 },
+                onSearchBookmarks = { viewModel.searchBookmarks(it) },
                 onDismiss = { viewModel.dismissSheet() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -625,6 +634,7 @@ fun BrowserScreen(
                 },
                 onDeleteHistoryItem = { viewModel.deleteHistoryItem(it) },
                 onClearAllHistory = { viewModel.clearAllHistory() },
+                onSearchHistory = { viewModel.searchHistory(it) },
                 onDismiss = { viewModel.dismissSheet() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -642,6 +652,8 @@ fun BrowserScreen(
                 downloads = downloads,
                 onOpenFile = { viewModel.openDownloadedFile(it) },
                 onDeleteDownload = { viewModel.deleteDownloadItem(it) },
+                downloadProgress = downloadProgress,
+                onCancelDownload = { viewModel.cancelDownloadItem(it) },
                 onDismiss = { viewModel.dismissSheet() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -716,10 +728,15 @@ fun BrowserScreen(
         ContextMenuSheet(
             data = menuData,
             onOpenInNewTab = { url ->
-                viewModel.openLinkInNewTab(url = url, openInBackground = false)
+                // Stay in the originating tab's mode (private stays private).
+                viewModel.openLinkInNewTab(
+                    url = url, openInBackground = false, isPrivate = menuData.isPrivate
+                )
             },
             onOpenInBackground = { url ->
-                viewModel.openLinkInNewTab(url = url, openInBackground = true)
+                viewModel.openLinkInNewTab(
+                    url = url, openInBackground = true, isPrivate = menuData.isPrivate
+                )
                 android.widget.Toast.makeText(context, "Opened in background tab", android.widget.Toast.LENGTH_SHORT).show()
             },
             onOpenInPrivateTab = { url ->
@@ -749,15 +766,22 @@ fun BrowserScreen(
                 qrCodePayload = cleanUrl to title
             },
             onOpenImageInNewTab = { imageUrl ->
-                viewModel.openLinkInNewTab(url = imageUrl, openInBackground = false)
+                viewModel.openLinkInNewTab(
+                    url = imageUrl, openInBackground = false, isPrivate = menuData.isPrivate
+                )
             },
             onDownloadImage = { imageUrl ->
+                // Real UA + originating tab/profile/private attribution;
+                // data:/blob: images are handled inside the ViewModel.
                 viewModel.handleDownloadRequest(
                     url = imageUrl,
-                    userAgent = "",
+                    userAgent = menuData.userAgent,
                     contentDisposition = "",
                     mimetype = "image/*",
-                    contentLength = 0L
+                    contentLength = 0L,
+                    originatingTabId = menuData.tabId,
+                    originatingProfileId = menuData.profileId,
+                    isPrivateOrigin = menuData.isPrivate
                 )
             },
             onCopyImageAddress = { imageUrl ->

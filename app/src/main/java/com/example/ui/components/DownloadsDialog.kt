@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.browser.DownloadProgressInfo
 import com.example.data.model.DownloadItem
 import java.text.SimpleDateFormat
 import java.util.*
@@ -31,9 +32,12 @@ fun DownloadsScreen(
     onOpenFile: (DownloadItem) -> Unit,
     onDeleteDownload: (Long) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    downloadProgress: Map<Long, DownloadProgressInfo> = emptyMap(),
+    onCancelDownload: (Long) -> Unit = onDeleteDownload
 ) {
     val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
+    var downloadToDelete by remember { mutableStateOf<DownloadItem?>(null) }
 
     Scaffold(
         topBar = {
@@ -177,9 +181,15 @@ fun DownloadsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    val progressInfo = downloadProgress[item.id]
                                     Text(
                                         text = when (item.status) {
-                                            "DOWNLOADING" -> "Downloading…"
+                                            "DOWNLOADING" -> progressInfo?.percent?.let {
+                                                "Downloading… $it%"
+                                            } ?: "Downloading…"
+                                            "PAUSED" -> progressInfo?.percent?.let {
+                                                "Paused · $it%"
+                                            } ?: "Paused"
                                             "FAILED" -> "Download failed"
                                             else -> timeFormatter.format(Date(item.createdAt))
                                         },
@@ -191,15 +201,37 @@ fun DownloadsScreen(
                                         }
                                     )
                                 }
+                                val percent = downloadProgress[item.id]?.percent
+                                if ((item.status == "DOWNLOADING" || item.status == "PAUSED") &&
+                                    percent != null
+                                ) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    LinearProgressIndicator(
+                                        progress = { percent / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
 
+                            val inProgress = item.status == "DOWNLOADING" || item.status == "PAUSED"
                             IconButton(
-                                onClick = { onDeleteDownload(item.id) },
+                                onClick = {
+                                    if (inProgress) onCancelDownload(item.id)
+                                    else downloadToDelete = item
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "Delete record",
+                                    imageVector = if (inProgress) {
+                                        Icons.Outlined.Close
+                                    } else {
+                                        Icons.Outlined.Delete
+                                    },
+                                    contentDescription = if (inProgress) {
+                                        "Cancel download"
+                                    } else {
+                                        "Delete download"
+                                    },
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -210,6 +242,34 @@ fun DownloadsScreen(
             }
         }
     }
+
+    downloadToDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { downloadToDelete = null },
+            title = { Text("Delete download?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Delete \"${item.filename}\" and its downloaded file? " +
+                        "This cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteDownload(item.id)
+                        downloadToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { downloadToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
 }
 
 private fun formatFileSize(bytes: Long): String {
