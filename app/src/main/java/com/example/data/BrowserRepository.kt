@@ -228,6 +228,7 @@ class BrowserRepository(
         }
         database.shortcutDao().deleteShortcutsForProfile(profileId)
         database.dismissedShortcutDao().clearDismissedShortcutsForProfile(profileId)
+        database.privacyDao().removeExceptionsForProfile(profileId)
         database.profileDao().deleteProfileById(profileId)
     }
 
@@ -368,17 +369,48 @@ class BrowserRepository(
         database.downloadDao().updateDownloadState(id, status, fileUri, fileSizeBytes)
     }
 
-    // Privacy Exceptions
-    suspend fun isSiteAdBlockDisabled(domain: String): Boolean = withContext(Dispatchers.IO) {
-        val ex = database.privacyDao().getExceptionForDomain(domain)
-        ex?.isAdBlockDisabled == true
+    // Privacy Exceptions (per profile, subdomain-aware)
+
+    /**
+     * True when [domain] is covered by an exception stored for [profileId]:
+     * an exception for `example.com` covers `m.example.com`, so toggling from
+     * a subdomain must see (and remove) the parent row instead of adding a
+     * second, redundant one.
+     */
+    suspend fun isSiteAdBlockDisabled(profileId: String, domain: String): Boolean =
+        withContext(Dispatchers.IO) {
+            database.privacyDao().getExceptionsForProfile(profileId).any { ex ->
+                ex.isAdBlockDisabled &&
+                    com.example.privacy.HostMatching.isSameOrSubdomain(domain, ex.domain)
+            }
+        }
+
+    suspend fun toggleSiteAdBlockException(
+        profileId: String,
+        domain: String,
+        disableBlocking: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val normalized = com.example.privacy.HostMatching.normalizeHost(domain)
+        if (normalized.isBlank()) return@withContext
+        val existing = database.privacyDao().getExceptionsForProfile(profileId)
+        if (disableBlocking) {
+            // Drop rows the new parent exception makes redundant (subdomains
+            // of [normalized]) so the table never accumulates duplicates.
+            existing.filter {
+                com.example.privacy.HostMatching.isSameOrSubdomain(it.domain, normalized)
+            }.forEach { database.privacyDao().removeException(profileId, it.domain) }
+            database.privacyDao().setException(
+                SiteException(profileId = profileId, domain = normalized, isAdBlockDisabled = true)
+            )
+        } else {
+            // Remove every row covering [normalized] (exact or parent domain).
+            existing.filter {
+                com.example.privacy.HostMatching.isSameOrSubdomain(normalized, it.domain)
+            }.forEach { database.privacyDao().removeException(profileId, it.domain) }
+        }
     }
 
-    suspend fun toggleSiteAdBlockException(domain: String, disableBlocking: Boolean) = withContext(Dispatchers.IO) {
-        if (disableBlocking) {
-            database.privacyDao().setException(SiteException(domain = domain, isAdBlockDisabled = true))
-        } else {
-            database.privacyDao().removeException(domain)
-        }
+    suspend fun clearExceptionsForProfile(profileId: String) = withContext(Dispatchers.IO) {
+        database.privacyDao().removeExceptionsForProfile(profileId)
     }
 }

@@ -505,7 +505,7 @@ fun DownsideTabCard(
 ) {
     val isHome = tab.url.isBlank() || tab.url == "about:blank"
     val domain = if (isHome) "Home" else UrlUtils.extractDomain(tab.url)
-    val isYouTube = tab.url.contains("youtube.com", ignoreCase = true) || tab.url.contains("youtu.be", ignoreCase = true)
+    val isYouTube = com.example.privacy.HostMatching.isYouTubeUrl(tab.url)
 
     val cardBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     val borderColor = if (isActive) profileColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)

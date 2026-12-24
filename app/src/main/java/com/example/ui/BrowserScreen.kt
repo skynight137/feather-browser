@@ -126,8 +126,14 @@ fun BrowserScreen(
         }
     }
 
-    val whitelistedDomains = remember(adBlockExceptions) {
-        adBlockExceptions.filter { it.isAdBlockDisabled }.map { it.domain }.toSet()
+    // Site exceptions are per profile: a tab only sees its own profile's
+    // whitelist (private tabs use the ephemeral private_session scope).
+    val activeTabProfileIdForWhitelist = activeTabState?.profileId ?: currentProfile?.id
+    val whitelistedDomains = remember(adBlockExceptions, activeTabProfileIdForWhitelist) {
+        adBlockExceptions
+            .filter { it.isAdBlockDisabled && it.profileId == activeTabProfileIdForWhitelist }
+            .map { it.domain }
+            .toSet()
     }
 
     val currentUrl = activeTabState?.url ?: ""
@@ -434,7 +440,10 @@ fun BrowserScreen(
                                     initialUrl = tab.url,
                                     isDesktopMode = tab.isDesktopMode,
                                     isAdBlockEnabled = isAdBlockEnabled,
-                                    whitelistedDomains = whitelistedDomains,
+                                    whitelistedDomains = adBlockExceptions
+                                        .filter { it.isAdBlockDisabled && it.profileId == tab.profileId }
+                                        .map { it.domain }
+                                        .toSet(),
                                     blockThirdPartyCookies = blockThirdPartyCookies,
                                     enableBackgroundPlay = enableBackgroundPlay,
                                     httpsMode = httpsMode,

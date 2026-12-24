@@ -156,14 +156,17 @@ interface PrivacyDao {
     @Query("SELECT * FROM site_adblock_exceptions")
     fun getAllExceptions(): Flow<List<SiteException>>
 
-    @Query("SELECT * FROM site_adblock_exceptions WHERE domain = :domain LIMIT 1")
-    suspend fun getExceptionForDomain(domain: String): SiteException?
+    @Query("SELECT * FROM site_adblock_exceptions WHERE profileId = :profileId")
+    suspend fun getExceptionsForProfile(profileId: String): List<SiteException>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setException(exception: SiteException)
 
-    @Query("DELETE FROM site_adblock_exceptions WHERE domain = :domain")
-    suspend fun removeException(domain: String)
+    @Query("DELETE FROM site_adblock_exceptions WHERE profileId = :profileId AND domain = :domain")
+    suspend fun removeException(profileId: String, domain: String)
+
+    @Query("DELETE FROM site_adblock_exceptions WHERE profileId = :profileId")
+    suspend fun removeExceptionsForProfile(profileId: String)
 
     @Query("DELETE FROM site_adblock_exceptions")
     suspend fun clearAllExceptions()

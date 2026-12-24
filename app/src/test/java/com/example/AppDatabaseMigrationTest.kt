@@ -42,13 +42,16 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migration4To7_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
+    fun migration4To8_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
         database = Room.databaseBuilder(
             context,
             AppDatabase::class.java,
             "feather_migration_test.db"
         )
-            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
+            .addMigrations(
+                AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -78,6 +81,16 @@ class AppDatabaseMigrationTest {
         )
         assertEquals("\"v\"", dao.getValueBlocking(scriptId, "k"))
         assertEquals(listOf("k"), dao.listValueKeysBlocking(scriptId))
+
+        // v8 scopes site exceptions per profile; the pre-existing global row
+        // must land on the default profile, not on every profile.
+        val exceptions = database!!.privacyDao().getExceptionsForProfile("default_personal")
+        assertEquals(1, exceptions.size)
+        assertEquals("example.com", exceptions[0].domain)
+        assertTrue(exceptions[0].isAdBlockDisabled)
+        assertTrue(
+            database!!.privacyDao().getExceptionsForProfile("some_other_profile").isEmpty()
+        )
         dao.deleteValueBlocking(scriptId, "k")
         assertEquals(null, dao.getValueBlocking(scriptId, "k"))
     }
@@ -134,6 +147,10 @@ class AppDatabaseMigrationTest {
                     "(`id`, `displayName`, `iconName`, `colorHex`, `createdAt`, `isPrivate`, " +
                     "`fingerprintPreset`, `customUserAgent`) " +
                     "VALUES ('default_personal', 'Personal', 'person', '#3B82F6', 1234, 0, 'DEFAULT', '')"
+            )
+            db.execSQL(
+                "INSERT INTO `site_adblock_exceptions` " +
+                    "(`domain`, `isAdBlockDisabled`, `addedAt`) VALUES ('example.com', 1, 1234)"
             )
             db.version = 4
         } finally {

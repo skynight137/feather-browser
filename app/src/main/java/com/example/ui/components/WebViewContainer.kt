@@ -123,17 +123,25 @@ private const val DESKTOP_VIEWPORT_SCRIPT = """
 })();
 """
 
-private fun isMediaSite(url: String?): Boolean {
-    if (url.isNullOrBlank()) return false
-    val host = try { Uri.parse(url).host?.lowercase() ?: "" } catch (e: Exception) { "" }
-    return host.contains("youtube.com") || host.contains("youtube-nocookie.com") ||
-           host.contains("youtu.be") ||
-           host.contains("soundcloud.com") || host.contains("spotify.com") ||
-           host.contains("twitch.tv") || host.contains("vimeo.com") ||
-           host.contains("bandcamp.com") || host.contains("dailymotion.com") ||
-           host.contains("mixcloud.com") || host.contains("audiomack.com") ||
-           host.contains("deezer.com")
-}
+private fun isMediaSite(url: String?): Boolean =
+    com.example.privacy.HostMatching.isMediaUrl(url)
+
+/** True when [url]'s host is covered by one of the profile's site exceptions. */
+private fun isWhitelistedUrl(url: String?, whitelistedDomains: Set<String>): Boolean =
+    com.example.privacy.HostMatching.urlHostMatchesAny(url, whitelistedDomains)
+
+/**
+ * True when a site exception covers YouTube itself (or a YouTube subdomain),
+ * in which case the YouTube ad script must not be installed at all: document
+ * -start origins cannot exclude a single whitelisted subdomain.
+ */
+private fun isYouTubeWhitelisted(whitelistedDomains: Set<String>): Boolean =
+    whitelistedDomains.any { exception ->
+        com.example.privacy.HostMatching.YOUTUBE_DOMAINS.any { youtube ->
+            com.example.privacy.HostMatching.isSameOrSubdomain(exception, youtube) ||
+                com.example.privacy.HostMatching.isSameOrSubdomain(youtube, exception)
+        }
+    }
 
 private val MEDIA_SCRIPT_ORIGINS: Set<String> = setOf(
     "https://*.youtube.com", "https://youtube.com", "https://*.youtu.be", "https://youtu.be",
@@ -183,7 +191,8 @@ private fun installDocumentStartScripts(
     webRtcProtectionEnabled: Boolean,
     isPrivate: Boolean,
     userScript: String? = null,
-    isDesktopMode: Boolean = false
+    isDesktopMode: Boolean = false,
+    whitelistedDomains: Set<String> = emptySet()
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -191,7 +200,7 @@ private fun installDocumentStartScripts(
         return
     }
     val scripts = mutableListOf<Pair<String, Set<String>>>()
-    if (adBlockEnabled) {
+    if (adBlockEnabled && !isYouTubeWhitelisted(whitelistedDomains)) {
         scripts += YouTubeAdBlocker.getYouTubeAdBlockScript() to YOUTUBE_SCRIPT_ORIGINS
     }
     // The media-session bridge is independent of background play. It must be present so
@@ -840,7 +849,8 @@ fun WebViewContainer(
         effectiveWebRtcProtection,
         isPrivate,
         combinedUserScript,
-        isDesktopMode
+        isDesktopMode,
+        whitelistedDomains
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         if (supportsDocumentStart) {
@@ -857,7 +867,8 @@ fun WebViewContainer(
                 webRtcProtectionEnabled = effectiveWebRtcProtection,
                 isPrivate = isPrivate,
                 userScript = combinedUserScript,
-                isDesktopMode = isDesktopMode
+                isDesktopMode = isDesktopMode,
+                whitelistedDomains = whitelistedDomains
             )
         }
         val currentUrl = webView.url ?: return@LaunchedEffect
@@ -874,7 +885,8 @@ fun WebViewContainer(
                     webView.evaluateJavascript(FingerprintScriptGenerator.generateBackgroundPlayShimScript(), null)
                 }
             }
-            if (isAdBlockEnabled && YouTubeAdBlocker.isYouTube(currentUrl)) {
+            if (isAdBlockEnabled && YouTubeAdBlocker.isYouTube(currentUrl) &&
+                !isWhitelistedUrl(currentUrl, currentWhitelistedDomains)) {
                 webView.evaluateJavascript(YouTubeAdBlocker.getYouTubeAdBlockScript(), null)
             }
             val shouldSpoofNavigator = !isPrivate &&
@@ -1121,12 +1133,23 @@ fun WebViewContainer(
                                 request: WebResourceRequest?
                             ): WebResourceResponse? {
                                 val uri = request?.url ?: return null
-                                val host = uri.host ?: ""
-                                val isWhitelisted = currentWhitelistedDomains.any {
-                                    com.example.browser.UrlUtils.isSameOrSubdomain(host, it)
-                                }
+                                // Site exceptions describe the top-level page the
+                                // user whitelisted, not every subresource host:
+                                // whitelisting example.com must also allow the
+                                // third-party requests that page makes.
+                                val pageHost = com.example.privacy.HostMatching.hostOfUrl(view?.url)
+                                val isWhitelisted = pageHost != null &&
+                                    currentWhitelistedDomains.any {
+                                        com.example.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
+                                    }
 
-                                if (ContentBlocker.shouldBlock(uri, currentAdBlockEnabled, isWhitelisted)) {
+                                if (ContentBlocker.shouldBlock(
+                                        uri,
+                                        currentAdBlockEnabled,
+                                        isWhitelisted,
+                                        isForMainFrame = request.isForMainFrame
+                                    )
+                                ) {
                                     ContentBlocker.recordBlockForTab(tabId)
                                     return ContentBlocker.createEmptyResponse(uri)
                                 }
@@ -1173,7 +1196,8 @@ fun WebViewContainer(
                                                 )
                                             }
                                         }
-                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(committedUrl)) {
+                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(committedUrl) &&
+                                            !isWhitelistedUrl(committedUrl, currentWhitelistedDomains)) {
                                             view?.evaluateJavascript(
                                                 YouTubeAdBlocker.getYouTubeAdBlockScript(),
                                                 null
@@ -1261,7 +1285,8 @@ fun WebViewContainer(
                                                 )
                                             }
                                         }
-                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(finishedUrl)) {
+                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(finishedUrl) &&
+                                            !isWhitelistedUrl(finishedUrl, currentWhitelistedDomains)) {
                                             view?.evaluateJavascript(
                                                 YouTubeAdBlocker.getYouTubeAdBlockScript(),
                                                 null
@@ -1764,7 +1789,8 @@ fun WebViewContainer(
                             webRtcProtectionEnabled = effectiveWebRtcProtection,
                             isPrivate = isPrivate,
                             userScript = combinedUserScript,
-                            isDesktopMode = isDesktopMode
+                            isDesktopMode = isDesktopMode,
+                            whitelistedDomains = whitelistedDomains
                         )
 
                         webViewRef = this

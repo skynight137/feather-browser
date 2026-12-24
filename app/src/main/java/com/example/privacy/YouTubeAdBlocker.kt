@@ -9,12 +9,7 @@ import android.net.Uri
  */
 object YouTubeAdBlocker {
 
-    fun isYouTube(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val lower = url.lowercase()
-        return lower.contains("youtube.com") || lower.contains("youtube-nocookie.com") ||
-            lower.contains("youtu.be")
-    }
+    fun isYouTube(url: String?): Boolean = HostMatching.isYouTubeUrl(url)
 
     fun isYouTubeAdRequest(uri: Uri): Boolean {
         val host = uri.host?.lowercase() ?: return false
@@ -24,7 +19,7 @@ object YouTubeAdBlocker {
         // triggers infinite buffering or playback errors. Ad-only media streams are
         // handled separately by isYouTubeAdMedia() before the caller reaches the generic
         // "never block googlevideo" guard.
-        if (host.contains("googlevideo.com")) {
+        if (HostMatching.isSameOrSubdomain(host, "googlevideo.com")) {
             return false
         }
 
@@ -37,7 +32,8 @@ object YouTubeAdBlocker {
         }
 
         // Match Google / YouTube dedicated ad and tracking endpoints
-        if (host.contains("youtube.com") || host.contains("youtube-nocookie.com")) {
+        if (HostMatching.isSameOrSubdomain(host, "youtube.com") ||
+            HostMatching.isSameOrSubdomain(host, "youtube-nocookie.com")) {
             if (path.contains("/pagead/") ||
                 path.contains("/api/stats/ads")) {
                 return true
@@ -66,7 +62,7 @@ object YouTubeAdBlocker {
      */
     fun isYouTubeAdMedia(uri: Uri): Boolean {
         val host = uri.host?.lowercase() ?: return false
-        if (!host.contains("googlevideo.com")) return false
+        if (!HostMatching.isSameOrSubdomain(host, "googlevideo.com")) return false
 
         val query = uri.query?.lowercase() ?: return false
         val adFormat = uri.getQueryParameter("adformat")

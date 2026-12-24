@@ -649,6 +649,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun clearPrivateSessionAsync() {
         viewModelScope.launch {
             repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
+            repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             delay(500)
             WebViewProfileManager.clearProfileData(
                 context,
@@ -1709,13 +1710,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Privacy Shield Whitelist Toggle
     fun toggleCurrentSiteAdBlockException() {
-        val url = _activeTabState.value?.url ?: return
-        val domain = UrlUtils.extractDomain(url)
+        val tab = _activeTabState.value ?: return
+        val domain = UrlUtils.extractDomain(tab.url)
         if (domain.isBlank()) return
+        // Exceptions belong to the tab's own profile. In a private tab that is
+        // the ephemeral private_session scope, whose rows are deleted when the
+        // private session ends instead of whitelisting the site everywhere.
+        val profileId = if (tab.isPrivate) {
+            WebViewProfileManager.PRIVATE_PROFILE_ID
+        } else {
+            tab.profileId
+        }
 
         viewModelScope.launch {
-            val isExempt = repository.isSiteAdBlockDisabled(domain)
-            repository.toggleSiteAdBlockException(domain, !isExempt)
+            val isExempt = repository.isSiteAdBlockDisabled(profileId, domain)
+            repository.toggleSiteAdBlockException(profileId, domain, !isExempt)
             reload()
         }
     }
