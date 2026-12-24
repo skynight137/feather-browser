@@ -111,6 +111,12 @@ interface ShortcutDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertShortcut(shortcut: CustomShortcut)
 
+    @Query("SELECT * FROM custom_shortcuts WHERE id = :id LIMIT 1")
+    suspend fun getShortcutById(id: String): CustomShortcut?
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM custom_shortcuts WHERE profileId = :profileId")
+    suspend fun getMaxShortcutPosition(profileId: String): Int
+
     @Update
     suspend fun updateShortcut(shortcut: CustomShortcut)
 

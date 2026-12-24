@@ -489,6 +489,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addQuickShortcut(title: String, url: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         val parsedUrl = UrlUtils.parseInputToUrl(url)
         viewModelScope.launch {
             repository.saveCustomShortcut(_currentProfileId.value, title, parsedUrl)
@@ -496,6 +500,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun editQuickShortcut(id: String, title: String, url: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         val parsedUrl = UrlUtils.parseInputToUrl(url)
         viewModelScope.launch {
             if (id.startsWith("auto_")) {
@@ -511,6 +519,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun removeQuickShortcut(id: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         viewModelScope.launch {
             if (id.startsWith("auto_")) {
                 val item = quickShortcuts.value.firstOrNull { it.id == id }
@@ -1436,6 +1448,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tabId = _activeTabId.value
         val tab = _activeTabState.value
         if (tabId.isBlank() || tab == null || tab.url.isBlank() || tab.url == "about:blank") return
+        if (tab.isPrivate || _isPrivateMode.value) {
+            Toast.makeText(
+                context,
+                "Saving offline pages is disabled in private mode",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
 
         val profileId = _currentProfileId.value
         val archiveDir = java.io.File(java.io.File(context.filesDir, "offline_pages"), profileId).apply { mkdirs() }
