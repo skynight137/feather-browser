@@ -878,11 +878,14 @@ class FeatherUserScriptBridge(
                                 CookieManager.getInstance().getCookie(url)
                             }.getOrNull()
                             val allProfiles = runCatching {
-                                androidx.webkit.ProfileStore.getInstance().allProfiles
-                                    .joinToString(",") { profile ->
-                                        "${profile.name}=" +
-                                            (profile.cookieManager.getCookie(url)?.length ?: -1)
-                                    }
+                                val store = androidx.webkit.ProfileStore.getInstance()
+                                store.allProfiles.joinToString(",") { name ->
+                                    val len = runCatching {
+                                        store.getProfile(name)?.cookieManager
+                                            ?.getCookie(url)?.length
+                                    }.getOrNull() ?: -1
+                                    "$name=$len"
+                                }
                             }.getOrNull()
                             toast(
                                 "GM_cookie: no cookies for ${Uri.parse(url).host} " +
