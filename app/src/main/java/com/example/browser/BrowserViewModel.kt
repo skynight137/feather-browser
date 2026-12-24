@@ -118,6 +118,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // clear from a previous session can never wipe a re-entered session.
     private val privateGeneration = java.util.concurrent.atomic.AtomicInteger(0)
     private var pendingPrivateClearJob: kotlinx.coroutines.Job? = null
+    // Snapshot of the ending session's tab/download ids, so a delayed clear
+    // never deletes tabs/downloads created by a newer private session.
+    private var pendingPrivateClearTabIds: List<String> = emptyList()
+    private var pendingPrivateClearDownloadIds: List<Long> = emptyList()
 
     // Live download progress (percent/paused) keyed by download record id.
     private val _downloadProgress = MutableStateFlow<Map<Long, DownloadProgressInfo>>(emptyMap())
@@ -587,7 +591,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // Is Current URL Bookmarked
     val isCurrentUrlBookmarked: StateFlow<Boolean> = combine(bookmarks, _activeTabState) { bList, tab ->
         val url = tab?.url ?: ""
-        if (url.isBlank()) false else bList.any { it.url == url }
+        if (url.isBlank()) {
+            false
+        } else {
+            val normalized = BookmarkExportHelper.normalizeUrlForDedupe(url)
+            bList.any { BookmarkExportHelper.normalizeUrlForDedupe(it.url) == normalized }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
@@ -740,9 +749,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun clearPrivateSessionAsync() {
         val generationAtExit = privateGeneration.incrementAndGet()
         pendingPrivateClearJob?.cancel()
+        val tabIds = privateTabs.value.map { it.id }
+        val downloadIds = downloads.value
+            .filter { it.profileId == WebViewProfileManager.PRIVATE_PROFILE_ID }
+            .map { it.id }
+        pendingPrivateClearTabIds = tabIds
+        pendingPrivateClearDownloadIds = downloadIds
         pendingPrivateClearJob = viewModelScope.launch {
-            repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
-            repository.deleteDownloadRecordsOnly(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            tabIds.forEach { repository.deleteTab(it) }
+            downloadIds.forEach { repository.deleteDownloadRecordOnly(it) }
             delay(500)
             if (privateGeneration.get() != generationAtExit || _isPrivateMode.value) {
                 // A new private session started meanwhile; its storage must
@@ -754,6 +769,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 WebViewProfileManager.PRIVATE_PROFILE_ID
             )
             pendingPrivateClearJob = null
+            pendingPrivateClearTabIds = emptyList()
+            pendingPrivateClearDownloadIds = emptyList()
         }
     }
 
@@ -769,9 +786,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         pendingPrivateClearJob = null
         if (pending != null && pending.isActive) {
             pending.cancel()
+            val tabIds = pendingPrivateClearTabIds
+            val downloadIds = pendingPrivateClearDownloadIds
+            pendingPrivateClearTabIds = emptyList()
+            pendingPrivateClearDownloadIds = emptyList()
             viewModelScope.launch {
-                repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
-                repository.deleteDownloadRecordsOnly(WebViewProfileManager.PRIVATE_PROFILE_ID)
+                tabIds.forEach { repository.deleteTab(it) }
+                downloadIds.forEach { repository.deleteDownloadRecordOnly(it) }
                 WebViewProfileManager.clearProfileData(
                     context,
                     WebViewProfileManager.PRIVATE_PROFILE_ID

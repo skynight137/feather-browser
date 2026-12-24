@@ -441,6 +441,11 @@ class BrowserRepository(
         database.downloadDao().deleteDownloadsForProfile(profileId)
     }
 
+    /** Deletes one download record only, leaving the file in place. */
+    suspend fun deleteDownloadRecordOnly(id: Long) = withContext(Dispatchers.IO) {
+        database.downloadDao().deleteDownloadById(id)
+    }
+
     // Privacy Exceptions
     suspend fun isSiteAdBlockDisabled(domain: String): Boolean = withContext(Dispatchers.IO) {
         val ex = database.privacyDao().getExceptionForDomain(domain)

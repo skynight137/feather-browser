@@ -912,7 +912,7 @@ fun WebViewContainer(
             canGoForward = webView.canGoForward()
         )
         webView.url?.takeIf { it.isNotBlank() }?.let { viewModel.onUrlChanged(tabId, it) }
-        webView.title?.takeIf { it.isNotBlank() }?.let { viewModel.onTitleChanged(tabId, it) }
+        webView.title?.takeIf { it.isNotBlank() }?.let { viewModel.onTitleChanged(tabId, it, webView.url) }
     }
 
     // Clean up WebView memory, media players, and textures when tab is closed

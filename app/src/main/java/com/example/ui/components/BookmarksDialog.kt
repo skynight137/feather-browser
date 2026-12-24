@@ -508,7 +508,7 @@ private fun EditBookmarkDialog(
                     label = { Text("URL") },
                     singleLine = true,
                     isError = urlError != null,
-                    supportingText = urlError?.let { { Text(it) } },
+                    supportingText = { urlError?.let { Text(it) } },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
