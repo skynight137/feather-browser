@@ -877,11 +877,18 @@ class FeatherUserScriptBridge(
                             val globalHeader = runCatching {
                                 CookieManager.getInstance().getCookie(url)
                             }.getOrNull()
+                            val allProfiles = runCatching {
+                                androidx.webkit.ProfileStore.getInstance().allProfiles
+                                    .joinToString(",") { profile ->
+                                        "${profile.name}=" +
+                                            (profile.cookieManager.getCookie(url)?.length ?: -1)
+                                    }
+                            }.getOrNull()
                             toast(
                                 "GM_cookie: no cookies for ${Uri.parse(url).host} " +
                                     "(script profile=${profileIdProvider()}, " +
                                     "webview profile=$webViewProfile, " +
-                                    "global jar=${globalHeader?.length ?: -1} chars)"
+                                    "global jar=${globalHeader?.length ?: -1} chars, profiles=[$allProfiles])"
                             )
                         }
                         deliverCookie(requestId, array.toString(), null)
