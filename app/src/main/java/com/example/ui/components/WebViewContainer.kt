@@ -451,19 +451,36 @@ class PersistentWebView(context: Context) : WebView(context) {
     }
 }
 
+/**
+ * Page -> media-session bridge. The interface object is visible to every
+ * page in the tab, so each call is origin-gated: only known media/YouTube
+ * hosts (the same set the media script is installed on) may drive the
+ * system media session. Any other site calling FeatherMediaBridge directly
+ * is ignored.
+ */
 class FeatherMediaBridge(
     private val context: Context,
-    private val tabId: String
+    private val tabId: String,
+    private val isPrivate: Boolean = false,
+    private val urlProvider: () -> String? = { null }
 ) {
+    private fun isAllowedOrigin(): Boolean =
+        com.example.privacy.HostMatching.isMediaUrl(urlProvider())
+
     @JavascriptInterface
     fun updateMetadata(title: String, artist: String, album: String, artworkUrl: String) {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updateMetadata(context, tabId, title, artist, album, artworkUrl)
+            MediaSessionManager.updateMetadata(
+                context, tabId, title, artist, album, artworkUrl,
+                isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun updatePlaybackState(stateStr: String) {
+        if (!isAllowedOrigin()) return
         try {
             val state = when (stateStr.trim().uppercase()) {
                 "PLAYING", "TRUE" -> BrowserPlaybackState.PLAYING
@@ -471,12 +488,13 @@ class FeatherMediaBridge(
                 "STOPPED", "ENDED" -> BrowserPlaybackState.ENDED
                 else -> BrowserPlaybackState.PAUSED
             }
-            MediaSessionManager.updatePlaybackState(context, tabId, state)
+            MediaSessionManager.updatePlaybackState(context, tabId, state, isPrivate = isPrivate)
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun updateProgress(positionMs: Long, durationMs: Long) {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.updateProgress(context, tabId, positionMs, durationMs)
         } catch (e: Throwable) { }
@@ -484,6 +502,7 @@ class FeatherMediaBridge(
 
     @JavascriptInterface
     fun updatePlaybackRate(rate: Double) {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.updatePlaybackRate(context, tabId, rate.toFloat())
         } catch (e: Throwable) { }
@@ -491,21 +510,31 @@ class FeatherMediaBridge(
 
     @JavascriptInterface
     fun onMediaPlaying(title: String, artist: String) {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updateMetadata(context, tabId, title, artist)
-            MediaSessionManager.updatePlaybackState(context, tabId, BrowserPlaybackState.PLAYING)
+            // Claim ownership by playing before publishing metadata.
+            MediaSessionManager.updatePlaybackState(
+                context, tabId, BrowserPlaybackState.PLAYING, isPrivate = isPrivate
+            )
+            MediaSessionManager.updateMetadata(
+                context, tabId, title, artist, isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun onMediaPaused() {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updatePlaybackState(context, tabId, BrowserPlaybackState.PAUSED)
+            MediaSessionManager.updatePlaybackState(
+                context, tabId, BrowserPlaybackState.PAUSED, isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun onMediaEnded() {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.onMediaEnded(context, tabId)
         } catch (e: Throwable) { }
@@ -540,6 +569,11 @@ fun WebViewContainer(
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    // Current top-level URL for the media bridge origin gate (bridge calls
+    // arrive off the UI thread, where WebView.url must not be read).
+    val mediaOriginUrl = remember(tabId) {
+        java.util.concurrent.atomic.AtomicReference<String?>(initialUrl)
+    }
     var defaultUserAgent by remember { mutableStateOf<String?>(null) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -1017,7 +1051,15 @@ fun WebViewContainer(
                         onScrollChangedListener = { deltaY, scrollY ->
                             viewModel.onWebScroll(deltaY, scrollY)
                         }
-                        addJavascriptInterface(FeatherMediaBridge(ctx.applicationContext, tabId), "FeatherMediaBridge")
+                        addJavascriptInterface(
+                            FeatherMediaBridge(
+                                ctx.applicationContext,
+                                tabId,
+                                isPrivate = isPrivate,
+                                urlProvider = { mediaOriginUrl.get() }
+                            ),
+                            "FeatherMediaBridge"
+                        )
                         val userScriptBridge = FeatherUserScriptBridge(
                             java.lang.ref.WeakReference(this),
                             profileIdProvider = { currentProfileIdRef },
@@ -1205,6 +1247,7 @@ fun WebViewContainer(
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
+                                mediaOriginUrl.set(url)
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     viewModel.onPageStarted(tabId, it)
@@ -1282,6 +1325,7 @@ fun WebViewContainer(
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
+                                mediaOriginUrl.set(url)
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     viewModel.onUrlChanged(tabId, it)
@@ -1290,6 +1334,7 @@ fun WebViewContainer(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
+                                mediaOriginUrl.set(url)
                                 UserScriptManager.updatePageUrl(view, url)
                                 // Fallback for WebViews without document-start
                                 // script support: run user scripts at page

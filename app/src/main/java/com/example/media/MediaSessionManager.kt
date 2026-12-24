@@ -18,7 +18,9 @@ data class BrowserMediaMetadata(
     val album: String = "",
     val artworkUrl: String = "",
     val tabId: String = "",
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    /** Private-tab media: notification/lock screen must not show its title/artwork. */
+    val isPrivate: Boolean = false
 )
 
 enum class MediaControlAction {
@@ -82,8 +84,17 @@ object MediaSessionManager {
         artist: String,
         album: String = "",
         artworkUrl: String = "",
-        durationMs: Long = 0L
+        durationMs: Long = 0L,
+        isPrivate: Boolean = false
     ) {
+        // Steal guard: a tab that does not own the session may only take it
+        // over by actually playing (updatePlaybackState PLAYING claims
+        // ownership first; the page script reports state before metadata).
+        // A paused preload in another tab must not replace the notification.
+        val ownerTabId = _activeMediaTabId.value
+        if (ownerTabId != null && ownerTabId != tabId) {
+            return
+        }
         val cleanTitle = title.trim().ifBlank { "Playing Audio" }
         val cleanArtist = artist.trim().ifBlank { "Feather Browser" }
         val current = _currentMetadata.value
@@ -111,7 +122,8 @@ object MediaSessionManager {
             album = album,
             artworkUrl = effectiveArtworkUrl,
             tabId = tabId,
-            durationMs = effectiveDuration
+            durationMs = effectiveDuration,
+            isPrivate = isPrivate
         )
         _currentMetadata.value = meta
         _activeMediaTabId.value = tabId
@@ -125,10 +137,19 @@ object MediaSessionManager {
     fun updatePlaybackState(
         context: Context,
         tabId: String,
-        state: BrowserPlaybackState
+        state: BrowserPlaybackState,
+        isPrivate: Boolean = false
     ) {
         val isCurrentlyActive = _playbackState.value == BrowserPlaybackState.PLAYING || _playbackState.value == BrowserPlaybackState.BUFFERING
         val isNewActive = state == BrowserPlaybackState.PLAYING || state == BrowserPlaybackState.BUFFERING
+
+        // PAUSED/ENDED from a tab that does not own the session is noise
+        // (e.g. the previous tab pausing after being replaced, or a preload
+        // in a background tab): it must not pause/end the owner's session.
+        val ownerTabId = _activeMediaTabId.value
+        if (!isNewActive && ownerTabId != null && ownerTabId != tabId) {
+            return
+        }
 
         if (!isNewActive && !isCurrentlyActive && !isServiceActive) {
             return
@@ -163,7 +184,20 @@ object MediaSessionManager {
                     artist = "YouTube",
                     album = "Feather Browser",
                     artworkUrl = "",
-                    tabId = tabId
+                    tabId = tabId,
+                    isPrivate = isPrivate
+                )
+            } else if (_currentMetadata.value?.tabId != tabId) {
+                // Claiming ownership from another tab: drop its metadata so
+                // the notification never shows the previous tab's track
+                // (or its private flag) under the new owner.
+                _currentMetadata.value = BrowserMediaMetadata(
+                    title = "YouTube Video",
+                    artist = "YouTube",
+                    album = "Feather Browser",
+                    artworkUrl = "",
+                    tabId = tabId,
+                    isPrivate = isPrivate
                 )
             }
             startOrUpdateService(context)
@@ -173,15 +207,15 @@ object MediaSessionManager {
     }
 
     /**
-     * Runs [script] on the WebView that owns the media session (falling back to any live
-     * WebView) on the main thread, so controls keep working while the app is in the
-     * background.
+     * Runs [script] on the WebView that owns the media session, on the main
+     * thread, so controls keep working while the app is in the background.
+     * There is deliberately no fallback to an arbitrary live WebView: media
+     * controls must never play/pause/seek a tab that does not own the session.
      */
     private fun evaluateOnMediaWebView(tabId: String?, script: String) {
         val targetTabId = tabId?.takeIf { it.isNotBlank() } ?: _activeMediaTabId.value
-        val webView = targetTabId?.let { webViewRegistry[it]?.get() }
-            ?: webViewRegistry.values.firstNotNullOfOrNull { it.get() }
-            ?: return
+        if (targetTabId == null || targetTabId != _activeMediaTabId.value) return
+        val webView = webViewRegistry[targetTabId]?.get() ?: return
         webView.post {
             try {
                 webView.evaluateJavascript(script, null)
@@ -203,7 +237,6 @@ object MediaSessionManager {
         // Also execute directly on the registered WebView on the Main thread to ensure background execution succeeds
         val targetTabId = _activeMediaTabId.value
         val webView = targetTabId?.let { webViewRegistry[it]?.get() }
-            ?: webViewRegistry.values.firstNotNullOfOrNull { it.get() }
 
         if (webView != null) {
             webView.post {
@@ -250,14 +283,21 @@ object MediaSessionManager {
         }
     }
 
-    fun stopPlayback(context: Context) {
+    /**
+     * Clears the session. [notifyService] must be false when called from
+     * MediaPlaybackService itself (its ACTION_STOP handler): stopService()
+     * would start the service again with ACTION_STOP, recursing.
+     */
+    fun stopPlayback(context: Context, notifyService: Boolean = true) {
         _playbackState.value = BrowserPlaybackState.IDLE
         _currentMetadata.value = null
         _activeMediaTabId.value = null
         _currentPositionMs.value = 0L
         _currentPlaybackRate.value = 1f
         isServiceActive = false
-        stopService(context)
+        if (notifyService) {
+            stopService(context)
+        }
     }
 
     /** Refreshes the media notification / lock screen player with the current state. */
@@ -330,6 +370,7 @@ object MediaSessionManager {
     }
 
     fun seekTo(context: Context, tabId: String, positionMs: Long) {
+        if (_activeMediaTabId.value != null && _activeMediaTabId.value != tabId) return
         if (positionMs >= 0) {
             _currentPositionMs.value = positionMs
         }
@@ -401,7 +442,6 @@ object MediaSessionManager {
             return
         }
         try {
-            isServiceActive = true
             val intent = Intent(context, MediaPlaybackService::class.java).apply {
                 action = MediaPlaybackService.ACTION_UPDATE_STATE
             }
@@ -410,8 +450,13 @@ object MediaSessionManager {
             } else {
                 context.startService(intent)
             }
+            // Only claim the service is active once the start actually
+            // succeeded; a background-start rejection must not leave the
+            // manager believing a notification exists.
+            isServiceActive = true
         } catch (e: Exception) {
-            // Safe fallback if background execution limits apply
+            isServiceActive = false
+            android.util.Log.w("MediaSessionManager", "Media service start failed", e)
         }
     }
 
