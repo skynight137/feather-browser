@@ -241,9 +241,7 @@ fun BrowserScreen(
                                     // Top URL Bar
                                     AddressBar(
                                         activeTab = activeTabState,
-                                        currentProfile = tabProfile,
-                                    tabProfileId = tab.profileId,
-                                    privateFingerprintSeed = privateFingerprintSeed,
+                                        currentProfile = currentProfile,
                                         isPrivateMode = isPrivateMode,
                                         tabCount = currentTabs.size,
                                         isBookmarked = isBookmarked,
@@ -483,7 +481,9 @@ fun BrowserScreen(
                                     },
                                     httpsMode = httpsMode,
                                     isDarkTheme = isDarkTheme,
-                                    currentProfile = currentProfile,
+                                    currentProfile = tabProfile,
+                                    tabProfileId = tab.profileId,
+                                    privateFingerprintSeed = privateFingerprintSeed,
                                     viewModel = viewModel,
                                     actions = viewModel.webViewActionEvent,
                                     isActive = isActive,
