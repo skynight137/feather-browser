@@ -868,6 +868,22 @@ class FeatherUserScriptBridge(
                                     .put("session", JSONObject.NULL)
                             )
                         }
+                        if (array.length() == 0) {
+                            val webViewProfile = runCatching {
+                                webViewRef.get()?.let {
+                                    androidx.webkit.WebViewCompat.getProfile(it).name
+                                }
+                            }.getOrNull()
+                            val globalHeader = runCatching {
+                                CookieManager.getInstance().getCookie(url)
+                            }.getOrNull()
+                            toast(
+                                "GM_cookie: no cookies for ${Uri.parse(url).host} " +
+                                    "(script profile=${profileIdProvider()}, " +
+                                    "webview profile=$webViewProfile, " +
+                                    "global jar=${globalHeader?.length ?: -1} chars)"
+                            )
+                        }
                         deliverCookie(requestId, array.toString(), null)
                     }
                     "set" -> {
