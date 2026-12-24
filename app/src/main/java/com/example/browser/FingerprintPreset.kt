@@ -33,7 +33,7 @@ enum class FingerprintPreset(
         platform = "Win32",
         vendor = "Google Inc.",
         hardwareConcurrency = 16,
-        deviceMemory = 16,
+        deviceMemory = 8,
         isMobile = false
     ),
     MAC_DESKTOP(
@@ -43,7 +43,7 @@ enum class FingerprintPreset(
         platform = "MacIntel",
         vendor = "Google Inc.",
         hardwareConcurrency = 12,
-        deviceMemory = 16,
+        deviceMemory = 8,
         isMobile = false
     ),
     IPHONE_SAFARI(
@@ -53,7 +53,7 @@ enum class FingerprintPreset(
         platform = "Linux armv8l",
         vendor = "Google Inc.",
         hardwareConcurrency = 8,
-        deviceMemory = 12,
+        deviceMemory = 8,
         isMobile = true
     ),
     LINUX_WORKSTATION(
@@ -70,10 +70,10 @@ enum class FingerprintPreset(
         displayName = "Google Pixel 9 Pro",
         description = "Pure Google Pixel Android 15 mobile Chrome identity",
         userAgent = "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-        platform = "Linux aarch64",
+        platform = "Linux armv8l",
         vendor = "Google Inc.",
         hardwareConcurrency = 8,
-        deviceMemory = 16,
+        deviceMemory = 8,
         isMobile = true
     );
 

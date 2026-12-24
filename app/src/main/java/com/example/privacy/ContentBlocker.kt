@@ -42,19 +42,18 @@ object ContentBlocker {
         val savedTrackers = preferences.getTotalTrackersBlocked().toInt()
         val savedAds = preferences.getTotalAdsBlocked().toInt()
 
-        val currentTotal = _totalBlockedCount.value
-        val currentTrackers = _totalTrackersCount.value
-        val currentAds = _totalAdsCount.value
-
-        val newTotal = savedTotal + currentTotal
-        val newTrackers = savedTrackers + currentTrackers
-        val newAds = savedAds + currentAds
+        // initialize() can run again when the ViewModel is recreated in the
+        // same process; the in-memory counters already include the persisted
+        // totals then, so adding them again would double-count every block.
+        val newTotal = maxOf(savedTotal, _totalBlockedCount.value)
+        val newTrackers = maxOf(savedTrackers, _totalTrackersCount.value)
+        val newAds = maxOf(savedAds, _totalAdsCount.value)
 
         _totalBlockedCount.value = newTotal
         _totalTrackersCount.value = newTrackers
         _totalAdsCount.value = newAds
 
-        if (currentTotal > 0) schedulePersist()
+        if (newTotal > savedTotal) schedulePersist()
     }
 
     fun resetStats() {
@@ -143,7 +142,6 @@ object ContentBlocker {
         "fullstory.com",
         "heapanalytics.com",
         "statcounter.com",
-        "yandex.ru/metrika",
         "mc.yandex.ru",
         "logrocket.io",
         "logrocket.com",
@@ -162,10 +160,16 @@ object ContentBlocker {
         "connect.facebook.net",
         "analytics.tiktok.com",
         "ads-twitter.com",
-        "t.co/i/adsct",
         "snap.licdn.com",
         "px.ads.linkedin.com",
         "bat.bing.com"
+    )
+
+    // Host + path rules (these used to sit in the host set as
+    // "yandex.ru/metrika" / "t.co/i/adsct", where they could never match).
+    private val blockedHostPaths = arrayOf(
+        "yandex.ru" to "/metrika",
+        "t.co" to "/i/adsct"
     )
 
     private val blockedPathKeywords = arrayOf(
@@ -199,7 +203,6 @@ object ContentBlocker {
         "fullstory.com",
         "heapanalytics.com",
         "statcounter.com",
-        "yandex.ru/metrika",
         "mc.yandex.ru",
         "segment.com",
         "logrocket.io",
@@ -225,7 +228,15 @@ object ContentBlocker {
     // Blocked count per tab ID
     private val tabBlockCounts = ConcurrentHashMap<String, AtomicInteger>()
 
-    fun shouldBlock(uri: Uri, isGlobalBlockerEnabled: Boolean, isSiteWhitelisted: Boolean): Boolean {
+    fun shouldBlock(
+        uri: Uri,
+        isGlobalBlockerEnabled: Boolean,
+        isSiteWhitelisted: Boolean,
+        isForMainFrame: Boolean = false
+    ): Boolean {
+        // Never block the top-level navigation itself: the user asked for
+        // that page, and replacing it with an empty response breaks the tab.
+        if (isForMainFrame) return false
         if (!isGlobalBlockerEnabled || isSiteWhitelisted) return false
 
         val host = uri.host?.lowercase() ?: return false
@@ -237,8 +248,9 @@ object ContentBlocker {
             return true
         }
 
-        // NEVER block regular googlevideo.com media streams
-        if (host.contains("googlevideo.com")) {
+        // NEVER block regular googlevideo.com media streams. Suffix match
+        // only: "googlevideo.com.evil.example" is not a media stream host.
+        if (HostMatching.isSameOrSubdomain(host, "googlevideo.com")) {
             return false
         }
 
@@ -254,6 +266,16 @@ object ContentBlocker {
             if (host == blockedHost || host.endsWith(".$blockedHost")) {
                 val isTracker = trackerHostSuffixes.contains(blockedHost)
                 recordBlockedItem(isTracker = isTracker)
+                return true
+            }
+        }
+
+        // Check host + path rules (tracker endpoints on otherwise allowed hosts)
+        for ((ruleHost, rulePath) in blockedHostPaths) {
+            if (HostMatching.isSameOrSubdomain(host, ruleHost) &&
+                (uri.path ?: "").lowercase().startsWith(rulePath)
+            ) {
+                recordBlockedItem(isTracker = true)
                 return true
             }
         }

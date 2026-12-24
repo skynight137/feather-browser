@@ -183,7 +183,7 @@ object ErrorPageHtml {
                 <div class="actions">
                     <button class="btn btn-primary" onclick="window.location.href='${safeRetryUrl}';">Try Again</button>
                     <a class="btn btn-search" href="$safeSearchLink">Search for this address</a>
-                    <button class="btn btn-secondary" onclick="location.href='about:blank';">Go to Home Page</button>
+                    <button class="btn btn-secondary" onclick="location.href='feather://home';">Go to Home Page</button>
                 </div>
             </div>
         </body>

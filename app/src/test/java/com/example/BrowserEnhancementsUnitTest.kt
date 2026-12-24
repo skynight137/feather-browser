@@ -49,7 +49,10 @@ class BrowserEnhancementsUnitTest {
         // initial load cannot resurrect tabs after the clear.
         awaitCondition("profiles loaded") { vm.profiles.value.isNotEmpty() }
         vm.closeAllTabs()
-        awaitCondition("tabs cleared") { vm.currentTabs.value.isEmpty() }
+        // Close-all leaves one fresh home tab.
+        awaitCondition("tabs cleared") {
+            vm.currentTabs.value.size == 1 && vm.currentTabs.value.first().url.isBlank()
+        }
     }
 
     @Test
@@ -70,8 +73,13 @@ class BrowserEnhancementsUnitTest {
 
     @Test
     fun urlSanitizer_preservesSignedCloudAndAuthUrlsUntouched() {
+        // Signature parameters are preserved; known tracking parameters are
+        // still stripped even on signed URLs.
         val signedS3 = "https://bucket.s3.amazonaws.com/report.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef&utm_source=email"
-        assertEquals(signedS3, UrlSanitizer.sanitize(signedS3, enabled = true))
+        assertEquals(
+            "https://bucket.s3.amazonaws.com/report.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef",
+            UrlSanitizer.sanitize(signedS3, enabled = true)
+        )
     }
 
     @Test

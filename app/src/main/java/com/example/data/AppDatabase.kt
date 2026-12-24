@@ -22,7 +22,7 @@ import com.example.data.model.*
         UserScriptEntity::class,
         UserScriptValueEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -75,6 +75,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Site exceptions become per-profile. Existing rows belonged to
+                // the (previously global) whitelist, so they move to the
+                // default profile instead of leaking into every profile.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_adblock_exceptions_new` (" +
+                        "`profileId` TEXT NOT NULL DEFAULT 'default_personal', " +
+                        "`domain` TEXT NOT NULL, " +
+                        "`isAdBlockDisabled` INTEGER NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`profileId`, `domain`))"
+                )
+                db.execSQL(
+                    "INSERT OR REPLACE INTO `site_adblock_exceptions_new` " +
+                        "(`profileId`, `domain`, `isAdBlockDisabled`, `addedAt`) " +
+                        "SELECT 'default_personal', `domain`, `isAdBlockDisabled`, `addedAt` " +
+                        "FROM `site_adblock_exceptions`"
+                )
+                db.execSQL("DROP TABLE `site_adblock_exceptions`")
+                db.execSQL(
+                    "ALTER TABLE `site_adblock_exceptions_new` RENAME TO `site_adblock_exceptions`"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -82,7 +108,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "lightweight_browser.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

@@ -1,6 +1,7 @@
 package com.example.privacy
 
 import com.example.browser.FingerprintPreset
+import com.example.browser.UserAgentIdentity
 
 object FingerprintScriptGenerator {
 
@@ -23,18 +24,17 @@ object FingerprintScriptGenerator {
         enableWebRtcProtection: Boolean = true,
         spoofNavigatorIdentity: Boolean = preset != FingerprintPreset.DEFAULT || !customUserAgent.isNullOrBlank()
     ): String {
-        val platform = preset.platform
-        val vendor = preset.vendor
-        val cores = preset.hardwareConcurrency
-        val memory = preset.deviceMemory
-        val isMobile = preset.isMobile
-        val uaPlatform = when {
-            platform.contains("Win") -> "Windows"
-            platform.contains("Mac") -> "macOS"
-            platform.contains("Linux x86_64") -> "Linux"
-            platform.contains("Chrome") -> "Chrome OS"
-            else -> "Android"
-        }
+        // One identity for every surface (navigator, JS client hints, and —
+        // via the same derivation in WebViewContainer — native Sec-CH-UA
+        // headers). A custom UA derives its platform/mobile/model from the
+        // UA string itself instead of contradicting it with preset values.
+        val identity = UserAgentIdentity.derive(preset, customUserAgent)
+        val platform = identity.platform
+        val vendor = identity.vendor
+        val cores = identity.hardwareConcurrency
+        val memory = minOf(identity.deviceMemory, 8)
+        val isMobile = identity.mobile
+        val uaPlatform = identity.uaPlatform
 
         val effectiveSeed = if (fingerprintSeed != 0L) fingerprintSeed else 0x5A17C9E3B24D81F7L
         val seedLo = (effectiveSeed and 0x7FFFFFFFL).toInt()
@@ -82,17 +82,25 @@ object FingerprintScriptGenerator {
             }
         }
 
-        val presetKey = buildString {
-            append(preset.name)
-            append('_')
-            append(Integer.toHexString(customUserAgent.orEmpty().hashCode()))
-            append('_')
-            append(java.lang.Long.toHexString(effectiveSeed))
-            append('_')
-            append(if (enableWebRtcProtection) '1' else '0')
-            append('_')
-            append(if (spoofNavigatorIdentity) '1' else '0')
+        // The re-injection guard key lives on window, readable by any page
+        // script. It must be an opaque hash: embedding the raw seed (as
+        // before) handed every site the profile's fingerprint seed.
+        val presetKey = run {
+            val material = preset.name + "|" + identity.userAgent + "|" +
+                effectiveSeed + "|" + enableWebRtcProtection + "|" + spoofNavigatorIdentity
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(material.toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }.take(24)
         }
+        val jsUserAgent = jsStringLiteral(identity.userAgent)
+        val jsAppVersion = jsStringLiteral(identity.appVersion)
+        val jsArchitecture = jsStringLiteral(identity.architecture)
+        val jsModel = jsStringLiteral(identity.model)
+        val jsPlatformVersion = jsStringLiteral(identity.platformVersion)
+        val jsChromeMajor = jsStringLiteral(identity.chromeMajor ?: "")
+        val jsChromeFullVersion = jsStringLiteral(identity.chromeFullVersion ?: "")
+        val jsBitness = if (identity.bitness > 0) identity.bitness.toString() else ""
+        val jsMaxTouchPoints = identity.maxTouchPoints
 
         return """
         (function() {
@@ -113,6 +121,15 @@ object FingerprintScriptGenerator {
                 const targetMemory = $memory;
                 const targetMobile = $isMobile;
                 const targetUaPlatform = '$uaPlatform';
+                const targetUserAgent = '$jsUserAgent';
+                const targetAppVersion = '$jsAppVersion';
+                const targetMaxTouchPoints = $jsMaxTouchPoints;
+                const targetArchitecture = '$jsArchitecture';
+                const targetBitness = '$jsBitness';
+                const targetModel = '$jsModel';
+                const targetPlatformVersion = '$jsPlatformVersion';
+                const targetChromeMajor = '$jsChromeMajor';
+                const targetChromeFullVersion = '$jsChromeFullVersion';
                 const targetWebglVendor = '$webglVendor';
                 const targetWebglRenderer = '$webglRenderer';
 
@@ -160,6 +177,29 @@ object FingerprintScriptGenerator {
                         });
                     } catch(e) {}
 
+                    if (targetUserAgent) {
+                        try {
+                            Object.defineProperty(Navigator.prototype, 'userAgent', {
+                                get: function() { return targetUserAgent; },
+                                configurable: true,
+                                enumerable: true
+                            });
+                            Object.defineProperty(Navigator.prototype, 'appVersion', {
+                                get: function() { return targetAppVersion; },
+                                configurable: true,
+                                enumerable: true
+                            });
+                        } catch(e) {}
+                    }
+
+                    try {
+                        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', {
+                            get: function() { return targetMaxTouchPoints; },
+                            configurable: true,
+                            enumerable: true
+                        });
+                    } catch(e) {}
+
                     if ('deviceMemory' in Navigator.prototype) {
                         try {
                             Object.defineProperty(Navigator.prototype, 'deviceMemory', {
@@ -174,24 +214,46 @@ object FingerprintScriptGenerator {
                     if (navigator.userAgentData) {
                         try {
                             const origUAD = navigator.userAgentData;
+                            // Brands follow the spoofed UA's Chrome version;
+                            // delegating to the real userAgentData (as before)
+                            // leaked the true platform/model/architecture.
+                            const brands = targetChromeMajor ? [
+                                { brand: 'Chromium', version: targetChromeMajor },
+                                { brand: 'Google Chrome', version: targetChromeMajor },
+                                { brand: 'Not_A Brand', version: '24' }
+                            ] : (origUAD.brands || []);
+                            const fullVersionList = targetChromeMajor ? [
+                                { brand: 'Chromium', version: targetChromeFullVersion },
+                                { brand: 'Google Chrome', version: targetChromeFullVersion },
+                                { brand: 'Not_A Brand', version: '24.0.0.0' }
+                            ] : brands;
+                            const highEntropy = {
+                                architecture: targetArchitecture,
+                                bitness: targetBitness,
+                                model: targetModel,
+                                platformVersion: targetPlatformVersion,
+                                uaFullVersion: targetChromeFullVersion,
+                                fullVersionList: fullVersionList,
+                                formFactors: [targetMobile ? 'Mobile' : 'Desktop']
+                            };
                             const spoofedUAD = {
-                                brands: origUAD.brands || [
-                                    { brand: 'Chromium', version: '131' },
-                                    { brand: 'Google Chrome', version: '131' },
-                                    { brand: 'Not_A Brand', version: '24' }
-                                ],
+                                brands: brands,
                                 mobile: targetMobile,
                                 platform: targetUaPlatform,
                                 getHighEntropyValues: function(hints) {
-                                    return origUAD.getHighEntropyValues ? origUAD.getHighEntropyValues(hints).then(function(values) {
-                                        return Object.assign({}, values, {
-                                            platform: targetUaPlatform,
-                                            mobile: targetMobile
-                                        });
-                                    }) : Promise.resolve({
-                                        platform: targetUaPlatform,
-                                        mobile: targetMobile
+                                    const result = {
+                                        brands: brands,
+                                        mobile: targetMobile,
+                                        platform: targetUaPlatform
+                                    };
+                                    const wanted = Array.isArray(hints) && hints.length
+                                        ? hints : Object.keys(highEntropy);
+                                    wanted.forEach(function(hint) {
+                                        if (Object.prototype.hasOwnProperty.call(highEntropy, hint)) {
+                                            result[hint] = highEntropy[hint];
+                                        }
                                     });
+                                    return Promise.resolve(result);
                                 },
                                 toJSON: function() {
                                     return {
@@ -242,21 +304,44 @@ object FingerprintScriptGenerator {
                             return img;
                         };
 
+                        // Noise is applied to a COPY. Mutating the page canvas
+                        // (putImageData back into it) permanently altered page
+                        // content, and calling getContext('2d') on a canvas
+                        // with no context yet locked it out of WebGL forever.
+                        function noisedCopy(source) {
+                            const w = source.width, h = source.height;
+                            if (!(w > 1 && h > 1 && w <= 1024 && h <= 1024)) return null;
+                            const copy = document.createElement('canvas');
+                            copy.width = w;
+                            copy.height = h;
+                            const ctx2d = copy.getContext('2d');
+                            if (!ctx2d) return null;
+                            ctx2d.drawImage(source, 0, 0);
+                            const img = origGetImageData.call(ctx2d, 0, 0, Math.min(w, 64), Math.min(h, 64));
+                            applyPixelNoise(img);
+                            ctx2d.putImageData(img, 0, 0);
+                            return copy;
+                        }
+
                         const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
                         HTMLCanvasElement.prototype.toDataURL = function() {
                             try {
-                                const w = this.width, h = this.height;
-                                if (w > 1 && h > 1 && w <= 1024 && h <= 1024) {
-                                    const ctx2d = this.getContext('2d');
-                                    if (ctx2d) {
-                                        const img = origGetImageData.call(ctx2d, 0, 0, Math.min(w, 64), Math.min(h, 64));
-                                        applyPixelNoise(img);
-                                        ctx2d.putImageData(img, 0, 0);
-                                    }
-                                }
+                                const copy = noisedCopy(this);
+                                if (copy) return origToDataURL.apply(copy, arguments);
                             } catch(e) {}
                             return origToDataURL.apply(this, arguments);
                         };
+
+                        const origToBlob = HTMLCanvasElement.prototype.toBlob;
+                        if (origToBlob) {
+                            HTMLCanvasElement.prototype.toBlob = function() {
+                                try {
+                                    const copy = noisedCopy(this);
+                                    if (copy) return origToBlob.apply(copy, arguments);
+                                } catch(e) {}
+                                return origToBlob.apply(this, arguments);
+                            };
+                        }
                     } catch(e) {}
 
                     // 2b. WebGL & WebGL2 unmasked GPU vendor/renderer per-profile isolation
@@ -282,13 +367,16 @@ object FingerprintScriptGenerator {
                             const audioDelta = ((originHash & 0xFF) - 128) * 1e-7;
                             AudioBuffer.prototype.getChannelData = function() {
                                 const buf = origGetChannelData.apply(this, arguments);
-                                if (buf && !buf.__feather_noised && buf.length > 0 && buf.length <= 65536) {
-                                    buf.__feather_noised = true;
-                                    for (let i = 0; i < buf.length; i += 64) {
-                                        buf[i] = buf[i] + audioDelta;
-                                    }
+                                if (!buf || buf.length === 0 || buf.length > 65536) return buf;
+                                // Return a noised COPY: getChannelData hands out
+                                // the live buffer, so writing noise into it
+                                // permanently altered the page's audio (and the
+                                // expando marker was itself a tell).
+                                const copy = new Float32Array(buf);
+                                for (let i = 0; i < copy.length; i += 64) {
+                                    copy[i] = copy[i] + audioDelta;
                                 }
-                                return buf;
+                                return copy;
                             };
                         }
                     } catch(e) {}
@@ -323,16 +411,26 @@ object FingerprintScriptGenerator {
                         if (OrigPeerConnection) {
                             const WrappedPeerConnection = function(config, constraints) {
                                 const safeConfig = Object.assign({}, config || {});
-                                // Strip third-party STUN discovery servers when no TURN relay credentials exist
+                                // Keep only TURN/TURNS relay URLs. A mixed
+                                // stun+turn entry must not smuggle its STUN
+                                // URLs through, and turns: (TLS TURN) is a
+                                // relay too. iceTransportPolicy 'relay' then
+                                // guarantees no host/srflx candidates at all.
                                 if (Array.isArray(safeConfig.iceServers)) {
-                                    safeConfig.iceServers = safeConfig.iceServers.filter(function(srv) {
-                                        if (!srv || !srv.urls) return false;
-                                        const urls = Array.isArray(srv.urls) ? srv.urls : [srv.urls];
-                                        return urls.some(function(u) {
-                                            return typeof u === 'string' && u.toLowerCase().indexOf('turn:') === 0;
-                                        });
-                                    });
+                                    safeConfig.iceServers = safeConfig.iceServers.map(function(srv) {
+                                        if (!srv || !srv.urls) return null;
+                                        const urls = (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+                                            .filter(function(u) {
+                                                if (typeof u !== 'string') return false;
+                                                const lower = u.toLowerCase();
+                                                return lower.indexOf('turn:') === 0 ||
+                                                    lower.indexOf('turns:') === 0;
+                                            });
+                                        if (!urls.length) return null;
+                                        return Object.assign({}, srv, { urls: urls });
+                                    }).filter(function(srv) { return srv !== null; });
                                 }
+                                safeConfig.iceTransportPolicy = 'relay';
                                 const pc = new OrigPeerConnection(safeConfig, constraints);
                                 return pc;
                             };
@@ -350,6 +448,19 @@ object FingerprintScriptGenerator {
             } catch(e) { }
         })();
         """.trimIndent()
+    }
+
+    /** Escapes a value for embedding in a single-quoted JS string literal. */
+    private fun jsStringLiteral(value: String): String = buildString {
+        for (ch in value) {
+            when {
+                ch == '\\' -> append("\\\\")
+                ch == '\'' -> append("\\'")
+                ch == '\n' || ch == '\r' -> append(' ')
+                ch.isISOControl() -> append(' ')
+                else -> append(ch)
+            }
+        }
     }
 
     /**
@@ -638,13 +749,16 @@ object FingerprintScriptGenerator {
                         if (isAdActive()) return;
                         if (isPlaying) {
                             wasActivePlayback = true;
+                            // Claim the session with PLAYING first: metadata
+                            // from a tab that does not own the session (and
+                            // is not playing) must not steal the notification.
+                            window.FeatherMediaBridge.updatePlaybackState('PLAYING');
                             window.FeatherMediaBridge.updateMetadata(
                                 getMediaTitle(),
                                 getMediaArtist(),
                                 'YouTube',
                                 getMediaThumbnail()
                             );
-                            window.FeatherMediaBridge.updatePlaybackState('PLAYING');
                         } else if (wasActivePlayback) {
                             window.FeatherMediaBridge.updatePlaybackState('PAUSED');
                         }
@@ -728,6 +842,11 @@ object FingerprintScriptGenerator {
                                     }
                                     try {
                                         if (window.FeatherMediaBridge && val && !isAdActive()) {
+                                            // State first (see notifyMediaBridge): a
+                                            // paused preload in another tab reports
+                                            // PAUSED, which the manager ignores for
+                                            // non-owners, and its metadata with it.
+                                            window.FeatherMediaBridge.updatePlaybackState(isPlayingNow() ? 'PLAYING' : 'PAUSED');
                                             // Thumbnail comes from the resolver, which validates
                                             // the session artwork against the video playing now.
                                             window.FeatherMediaBridge.updateMetadata(
@@ -736,7 +855,6 @@ object FingerprintScriptGenerator {
                                                 val.album || 'YouTube',
                                                 getMediaThumbnail()
                                             );
-                                            window.FeatherMediaBridge.updatePlaybackState(isPlayingNow() ? 'PLAYING' : 'PAUSED');
                                         }
                                     } catch(e) {}
                                 },

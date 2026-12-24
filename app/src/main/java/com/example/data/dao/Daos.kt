@@ -27,10 +27,12 @@ interface TabDao {
     @Query("SELECT * FROM browser_tabs WHERE id = :tabId LIMIT 1")
     suspend fun getTabById(tabId: String): BrowserTab?
 
-    @Query("SELECT * FROM browser_tabs WHERE profileId = :profileId AND isPrivate = 0 ORDER BY lastAccessedAt DESC")
+    // Stable creation order (rowid = insertion order; updates preserve it).
+    // Sorting by lastAccessedAt made tabs jump on every navigation/select.
+    @Query("SELECT * FROM browser_tabs WHERE profileId = :profileId AND isPrivate = 0 ORDER BY rowid ASC")
     fun getTabsForProfile(profileId: String): Flow<List<BrowserTab>>
 
-    @Query("SELECT * FROM browser_tabs WHERE isPrivate = 1 ORDER BY lastAccessedAt DESC")
+    @Query("SELECT * FROM browser_tabs WHERE isPrivate = 1 ORDER BY rowid ASC")
     fun getPrivateTabs(): Flow<List<BrowserTab>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -57,7 +59,7 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE profileId = :profileId ORDER BY createdAt DESC")
     fun getBookmarksForProfile(profileId: String): Flow<List<Bookmark>>
 
-    @Query("SELECT * FROM bookmarks WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY createdAt DESC")
+    @Query("SELECT * FROM bookmarks WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' ESCAPE '\\' OR url LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY createdAt DESC")
     fun searchBookmarks(profileId: String, query: String): Flow<List<Bookmark>>
 
     @Query("SELECT * FROM bookmarks WHERE profileId = :profileId AND url = :url LIMIT 1")
@@ -87,7 +89,7 @@ interface HistoryDao {
     @Query("SELECT url, title, count(*) as visitCount FROM history_entries WHERE profileId = :profileId GROUP BY url ORDER BY visitCount DESC, visitedAt DESC LIMIT 12")
     fun getTopVisitedHistory(profileId: String): Flow<List<TopSiteDto>>
 
-    @Query("SELECT * FROM history_entries WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY visitedAt DESC LIMIT 50")
+    @Query("SELECT * FROM history_entries WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' ESCAPE '\\' OR url LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY visitedAt DESC LIMIT 50")
     fun searchHistory(profileId: String, query: String): Flow<List<HistoryItem>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -110,6 +112,12 @@ interface ShortcutDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertShortcut(shortcut: CustomShortcut)
+
+    @Query("SELECT * FROM custom_shortcuts WHERE id = :id LIMIT 1")
+    suspend fun getShortcutById(id: String): CustomShortcut?
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM custom_shortcuts WHERE profileId = :profileId")
+    suspend fun getMaxShortcutPosition(profileId: String): Int
 
     @Update
     suspend fun updateShortcut(shortcut: CustomShortcut)
@@ -156,14 +164,17 @@ interface PrivacyDao {
     @Query("SELECT * FROM site_adblock_exceptions")
     fun getAllExceptions(): Flow<List<SiteException>>
 
-    @Query("SELECT * FROM site_adblock_exceptions WHERE domain = :domain LIMIT 1")
-    suspend fun getExceptionForDomain(domain: String): SiteException?
+    @Query("SELECT * FROM site_adblock_exceptions WHERE profileId = :profileId")
+    suspend fun getExceptionsForProfile(profileId: String): List<SiteException>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setException(exception: SiteException)
 
-    @Query("DELETE FROM site_adblock_exceptions WHERE domain = :domain")
-    suspend fun removeException(domain: String)
+    @Query("DELETE FROM site_adblock_exceptions WHERE profileId = :profileId AND domain = :domain")
+    suspend fun removeException(profileId: String, domain: String)
+
+    @Query("DELETE FROM site_adblock_exceptions WHERE profileId = :profileId")
+    suspend fun removeExceptionsForProfile(profileId: String)
 
     @Query("DELETE FROM site_adblock_exceptions")
     suspend fun clearAllExceptions()

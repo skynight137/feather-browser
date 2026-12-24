@@ -190,7 +190,7 @@ fun NewTabPage(
                 onClick = onOpenPrivacyShield,
                 modifier = Modifier.weight(1f)
             )
-            if (onOpenBookmarks != null) {
+            if (onOpenBookmarks != null && !isPrivateMode) {
                 BentoQuickActionItem(
                     icon = Icons.Default.Bookmark,
                     label = "Bookmarks",
@@ -199,7 +199,7 @@ fun NewTabPage(
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (onOpenHistory != null) {
+            if (onOpenHistory != null && !isPrivateMode) {
                 BentoQuickActionItem(
                     icon = Icons.Default.History,
                     label = "History",
@@ -208,7 +208,7 @@ fun NewTabPage(
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (onOpenDownloads != null) {
+            if (onOpenDownloads != null && !isPrivateMode) {
                 BentoQuickActionItem(
                     icon = Icons.Default.Download,
                     label = "Downloads",
@@ -222,7 +222,7 @@ fun NewTabPage(
         Spacer(modifier = Modifier.height(14.dp))
 
         // Live Local Weather Widget (Zero permissions required, IP-based)
-        if (isWeatherEnabled) {
+        if (isWeatherEnabled && !isPrivateMode) {
             Spacer(modifier = Modifier.height(if (newTabStyle == com.example.browser.NewTabStyle.MINIMALIST) 8.dp else 14.dp))
             WeatherCard(
                 state = weatherState,
@@ -234,6 +234,7 @@ fun NewTabPage(
 
         Spacer(modifier = Modifier.height(if (newTabStyle == com.example.browser.NewTabStyle.MINIMALIST) 24.dp else 22.dp))
 
+        if (!isPrivateMode) {
         // Shortcuts Header with "+ Add" action
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -270,7 +271,7 @@ fun NewTabPage(
         Spacer(modifier = Modifier.height(8.dp))
 
         // Display shortcuts + Add Shortcut Card
-        val itemsList = shortcuts.take(11)
+        val itemsList = shortcuts
         val chunkedShortcuts = itemsList.chunked(4)
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -297,7 +298,7 @@ fun NewTabPage(
                                 .clip(RoundedCornerShape(14.dp))
                                 .combinedClickable(
                                     onClick = { onNavigate(shortcut.url) },
-                                    onLongClick = { shortcutToEdit = shortcut }
+                                    onLongClick = { if (!isPrivateMode) shortcutToEdit = shortcut }
                                 )
                                 .padding(vertical = 4.dp)
                                 .testTag("shortcut_${shortcut.title}")
@@ -345,7 +346,7 @@ fun NewTabPage(
                     // Fill remaining slots in row if less than 4
                     val remaining = 4 - rowItems.size
                     for (i in 0 until remaining) {
-                        if (i == 0 && itemsList.size < 12) {
+                        if (i == 0 && rowItems === chunkedShortcuts.lastOrNull()) {
                             // Render Add shortcut button inside slot
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -384,10 +385,62 @@ fun NewTabPage(
                     }
                 }
             }
+            if (itemsList.size % 4 == 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showAddDialog = true }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Add",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        } else {
+            Text(
+                text = "Bookmarks, shortcuts and weather are hidden in private mode",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
 
         // Recent Bookmarks if any
-        if (bookmarks.isNotEmpty()) {
+        if (bookmarks.isNotEmpty() && !isPrivateMode) {
             Spacer(modifier = Modifier.height(24.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -415,7 +468,7 @@ fun NewTabPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(bookmarks.take(6)) { bm ->
+                items(bookmarks) { bm ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -450,7 +503,7 @@ fun NewTabPage(
     }
 
     // Add Shortcut Dialog
-    if (showAddDialog) {
+    if (showAddDialog && !isPrivateMode) {
         AddEditShortcutDialog(
             initialTitle = "",
             initialUrl = "",
@@ -463,7 +516,7 @@ fun NewTabPage(
     }
 
     // Edit Shortcut Dialog
-    shortcutToEdit?.let { item ->
+    if (!isPrivateMode) shortcutToEdit?.let { item ->
         AddEditShortcutDialog(
             initialTitle = item.title,
             initialUrl = item.url,

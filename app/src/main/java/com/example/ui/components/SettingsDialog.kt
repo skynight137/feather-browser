@@ -801,6 +801,70 @@ fun SettingsScreen(
                 }
             }
 
+            // Section: DEFAULT BROWSER
+            item(key = "default_browser_section") {
+                GlassySettingsCard(
+                    title = "DEFAULT BROWSER",
+                    icon = Icons.Default.Public
+                ) {
+                    var isDefaultBrowser by remember { mutableStateOf(false) }
+                    var roleAvailable by remember { mutableStateOf(false) }
+                    fun refreshRoleState() {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                            roleAvailable = rm?.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) == true
+                            isDefaultBrowser = rm?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true
+                        }
+                    }
+                    val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+                    ) { refreshRoleState() }
+                    LaunchedEffect(Unit) { refreshRoleState() }
+                    Text(
+                        text = when {
+                            isDefaultBrowser -> "Feather is your default browser"
+                            roleAvailable -> "Open links from other apps in Feather"
+                            else -> "Set Feather as the default browser in system settings"
+                        },
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roleAvailable && !isDefaultBrowser) {
+                                    val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                    val intent = rm?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
+                                    if (intent != null) roleLauncher.launch(intent)
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                    context.startActivity(
+                                        android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Unable to open default browser settings",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        enabled = !isDefaultBrowser,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isDefaultBrowser) "Default Browser" else "Set as Default Browser")
+                    }
+                }
+            }
+
             // Section: ABOUT & ENGINE
             item(key = "about_section") {
                 GlassySettingsCard(

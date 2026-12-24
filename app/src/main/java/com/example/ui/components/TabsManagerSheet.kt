@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.browser.UrlUtils
+import com.example.browser.rememberFavicon
 import com.example.data.model.BrowserProfile
 import com.example.data.model.BrowserTab
 import kotlin.math.abs
@@ -505,7 +506,7 @@ fun DownsideTabCard(
 ) {
     val isHome = tab.url.isBlank() || tab.url == "about:blank"
     val domain = if (isHome) "Home" else UrlUtils.extractDomain(tab.url)
-    val isYouTube = tab.url.contains("youtube.com", ignoreCase = true) || tab.url.contains("youtu.be", ignoreCase = true)
+    val isYouTube = com.example.privacy.HostMatching.isYouTubeUrl(tab.url)
 
     val cardBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     val borderColor = if (isActive) profileColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -571,7 +572,12 @@ fun DownsideTabCard(
                         .clickable(onClick = onClick)
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 ) {
-                    // Site Icon Badge
+                    // Site Icon Badge (persisted faviconUrl when known)
+                    val faviconBitmap by rememberFavicon(
+                        url = tab.faviconUrl ?: tab.url,
+                        profileId = tab.profileId,
+                        isPrivate = tab.isPrivate
+                    )
                     Surface(
                         shape = CircleShape,
                         color = when {
@@ -605,6 +611,15 @@ fun DownsideTabCard(
                                         contentDescription = null,
                                         tint = Color(0xFF9333EA),
                                         modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                faviconBitmap != null -> {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = faviconBitmap!!,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
                                     )
                                 }
                                 else -> {

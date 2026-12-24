@@ -84,6 +84,11 @@ class PrivacyManager(private val context: Context, private val database: AppData
             }
         }
         if (clearSiteData) {
+            if (targetProfileId != null) {
+                database.privacyDao().removeExceptionsForProfile(targetProfileId)
+            } else {
+                database.privacyDao().clearAllExceptions()
+            }
             withContext(Dispatchers.Main) {
                 if (targetProfileId != null) {
                     WebViewProfileManager.clearProfileSiteData(targetProfileId)
@@ -122,6 +127,7 @@ class PrivacyManager(private val context: Context, private val database: AppData
      */
     suspend fun cleanPrivateSessionData() = withContext(Dispatchers.IO) {
         database.tabDao().deleteAllPrivateTabs()
+        database.privacyDao().removeExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
         FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
         withContext(Dispatchers.Main) {
             WebViewProfileManager.clearProfileData(

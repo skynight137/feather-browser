@@ -47,6 +47,61 @@ object BookmarkExportHelper {
         return sb.toString()
     }
 
+
+    /**
+     * Normalizes a URL for duplicate detection: scheme/host lowercased,
+     * trailing host dot and default port removed, trailing path slash
+     * removed. Path/query/fragment case is preserved (they can be
+     * case-sensitive). Pure string work so it is unit-testable.
+     */
+    fun normalizeUrlForDedupe(url: String): String {
+        val trimmed = url.trim()
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd < 0) return trimmed.lowercase()
+        val scheme = trimmed.substring(0, schemeEnd).lowercase()
+        val afterScheme = trimmed.substring(schemeEnd + 3)
+        val authorityEnd = afterScheme.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            .let { if (it < 0) afterScheme.length else it }
+        var authority = afterScheme.substring(0, authorityEnd).lowercase()
+        val rest = afterScheme.substring(authorityEnd)
+        // Strip default ports and trailing host dot (keep IPv6 brackets).
+        val defaultPort = when (scheme) {
+            "http" -> ":80"
+            "https" -> ":443"
+            else -> null
+        }
+        if (defaultPort != null && authority.endsWith(defaultPort)) {
+            authority = authority.removeSuffix(defaultPort)
+        }
+        if (!authority.startsWith("[")) {
+            val hostPart = authority.substringBefore(':')
+            val portPart = authority.substringAfter(':', "")
+            val cleanHost = hostPart.removeSuffix(".")
+            authority = if (portPart.isEmpty()) cleanHost else "$cleanHost:$portPart"
+        }
+        // Split rest into path + suffix (?query / #fragment).
+        val suffixStart = rest.indexOfFirst { it == '?' || it == '#' }
+            .let { if (it < 0) rest.length else it }
+        var path = rest.substring(0, suffixStart)
+        val suffix = rest.substring(suffixStart)
+        if (path.length > 1) path = path.trimEnd('/')
+        if (path == "/") path = ""
+        return "$scheme://$authority$path$suffix"
+    }
+
+    /**
+     * Returns only the parsed bookmarks whose normalized URL is not already
+     * in [existingUrls] and not repeated inside [parsed] itself. Import
+     * counts must reflect this list, not the raw parsed size.
+     */
+    fun filterNewBookmarks(
+        existingUrls: Collection<String>,
+        parsed: List<Bookmark>
+    ): List<Bookmark> {
+        val seen = existingUrls.mapTo(HashSet()) { normalizeUrlForDedupe(it) }
+        return parsed.filter { seen.add(normalizeUrlForDedupe(it.url)) }
+    }
+
     fun parseBookmarks(rawContent: String, targetProfileId: String): List<Bookmark> {
         val trimmed = rawContent.trim()
         if (trimmed.isEmpty()) return emptyList()
@@ -105,7 +160,7 @@ object BookmarkExportHelper {
                 ?.takeUnless { it.endsWith(" Bookmarks", ignoreCase = true) || it.equals("Bookmarks", ignoreCase = true) }
                 ?: "Mobile Bookmarks"
 
-            if (seenUrls.add(unescapedUrl)) {
+            if (seenUrls.add(normalizeUrlForDedupe(unescapedUrl))) {
                 results.add(
                     Bookmark(
                         profileId = targetProfileId,
@@ -140,7 +195,7 @@ object BookmarkExportHelper {
                 val folder = item.optString("folder", item.optString("folderName", "Mobile Bookmarks"))
                     .trim()
                     .ifBlank { "Mobile Bookmarks" }
-                if (url.isNotBlank() && !url.startsWith("javascript:", ignoreCase = true) && seenUrls.add(url)) {
+                if (url.isNotBlank() && !url.startsWith("javascript:", ignoreCase = true) && seenUrls.add(normalizeUrlForDedupe(url))) {
                     results.add(
                         Bookmark(
                             profileId = targetProfileId,

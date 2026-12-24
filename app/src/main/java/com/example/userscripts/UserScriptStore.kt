@@ -869,6 +869,7 @@ class FeatherUserScriptBridge(
                             )
                         }
                         if (array.length() == 0) {
+<<<<<<< HEAD
                             val webViewProfile = runCatching {
                                 webViewRef.get()?.let {
                                     androidx.webkit.WebViewCompat.getProfile(it).name
@@ -904,6 +905,9 @@ class FeatherUserScriptBridge(
                                     "webview profile=$webViewProfile, " +
                                     "global jar=${globalHeader?.length ?: -1} chars, profiles=[$allProfiles])"
                             )
+=======
+                            toast("GM_cookie: no cookies for ${Uri.parse(url).host}")
+>>>>>>> feat/userscripts
                         }
                         deliverCookie(requestId, array.toString(), null)
                     }

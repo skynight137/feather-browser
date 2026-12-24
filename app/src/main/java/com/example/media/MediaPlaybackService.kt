@@ -57,6 +57,15 @@ class MediaPlaybackService : Service() {
         const val ACTION_PREV = "com.example.media.PREV"
         const val ACTION_STOP = "com.example.media.STOP"
 
+        private const val REQUEST_CODE_SESSION_ACTIVITY = 100
+        private const val REQUEST_CODE_CONTENT = 101
+
+        /** Generic title shown instead of private-tab media metadata. */
+        private const val PRIVATE_MEDIA_TITLE = "Private media playback"
+
+        /** Hard cap on artwork download size (thumbnails are far smaller). */
+        private const val MAX_ARTWORK_BYTES = 2 * 1024 * 1024
+
         // Only the artwork of the current / recently played videos is needed; 8 square
         // 512px thumbnails keep the cache well under a couple of megabytes.
         private val artworkCache = LruCache<String, Bitmap>(8)
@@ -113,7 +122,8 @@ class MediaPlaybackService : Service() {
     }
 
     private var mediaSession: MediaSessionCompat? = null
-    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private val serviceJob = Job()
+    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private var cachedArtworkUrl: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
     private var cachedArtworkTitleKey: String = ""
@@ -204,9 +214,22 @@ class MediaPlaybackService : Service() {
         }
         logNotificationState(this, "onCreate")
 
-        val title = metadata?.title?.ifBlank { "Media Playback" } ?: "Media Playback"
-        val artist = metadata?.artist?.ifBlank { "Feather Browser" } ?: "Feather Browser"
-        val album = metadata?.album?.ifBlank { "Feather Browser" } ?: "Feather Browser"
+        val isPrivate = metadata?.isPrivate == true
+        val title = if (isPrivate) {
+            PRIVATE_MEDIA_TITLE
+        } else {
+            metadata?.title?.ifBlank { "Media Playback" } ?: "Media Playback"
+        }
+        val artist = if (isPrivate) {
+            "Feather Browser"
+        } else {
+            metadata?.artist?.ifBlank { "Feather Browser" } ?: "Feather Browser"
+        }
+        val album = if (isPrivate) {
+            "Feather Browser"
+        } else {
+            metadata?.album?.ifBlank { "Feather Browser" } ?: "Feather Browser"
+        }
 
         // Immediate foreground promotion to comply with Android 8+ 5-second deadline
         val initialNotification = buildNotification(
@@ -214,7 +237,9 @@ class MediaPlaybackService : Service() {
             artist = artist,
             album = album,
             isPlaying = isPlaying,
-            artwork = cachedArtworkBitmap
+            artwork = if (isPrivate) null else cachedArtworkBitmap,
+            tabId = metadata?.tabId ?: "",
+            isPrivate = isPrivate
         )
         promoteToForeground(initialNotification)
     }
@@ -227,9 +252,12 @@ class MediaPlaybackService : Service() {
                 putExtra(EXTRA_MEDIA_TAB_ID, tabId)
             }
         }
+        // Distinct request code from the notification content intent:
+        // PendingIntent identity ignores extras, so sharing code 0 let the
+        // content intent (no tab extra) overwrite this one.
         return PendingIntent.getActivity(
             this,
-            0,
+            REQUEST_CODE_SESSION_ACTIVITY,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -263,7 +291,7 @@ class MediaPlaybackService : Service() {
 
             override fun onStop() {
                 stopProgressTicker()
-                MediaSessionManager.stopPlayback(this@MediaPlaybackService)
+                MediaSessionManager.stopPlayback(this@MediaPlaybackService, notifyService = false)
                 session.isActive = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -307,7 +335,7 @@ class MediaPlaybackService : Service() {
             ACTION_PREV -> MediaSessionManager.dispatchAction(MediaControlAction.PREVIOUS)
             ACTION_STOP -> {
                 stopProgressTicker()
-                MediaSessionManager.stopPlayback(this)
+                MediaSessionManager.stopPlayback(this, notifyService = false)
                 mediaSession?.setActive(false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -357,10 +385,26 @@ class MediaPlaybackService : Service() {
         }
         if (!isPlaying) stopProgressTicker()
 
-        val title = metadata?.title?.ifBlank { "Media Playing" } ?: "Media Playing"
-        val artist = metadata?.artist?.ifBlank { "Feather Browser" } ?: "YouTube"
-        val album = metadata?.album?.ifBlank { "Feather Browser" } ?: "Feather Browser"
-        val artworkUrl = metadata?.artworkUrl?.trim() ?: ""
+        // Private-tab media gets a generic presentation everywhere the
+        // system can surface it (notification, lock screen, media carousel):
+        // no title, artist, or artwork leaves the private session.
+        val isPrivate = metadata?.isPrivate == true
+        val title = if (isPrivate) {
+            PRIVATE_MEDIA_TITLE
+        } else {
+            metadata?.title?.ifBlank { "Media Playing" } ?: "Media Playing"
+        }
+        val artist = if (isPrivate) {
+            "Feather Browser"
+        } else {
+            metadata?.artist?.ifBlank { "Feather Browser" } ?: "YouTube"
+        }
+        val album = if (isPrivate) {
+            "Feather Browser"
+        } else {
+            metadata?.album?.ifBlank { "Feather Browser" } ?: "Feather Browser"
+        }
+        val artworkUrl = if (isPrivate) "" else metadata?.artworkUrl?.trim() ?: ""
         val durationMs = metadata?.durationMs ?: 0L
         val positionMs = MediaSessionManager.currentPositionMs.value.let {
             if (durationMs > 0L) it.coerceIn(0L, durationMs) else it.coerceAtLeast(0L)
@@ -421,7 +465,12 @@ class MediaPlaybackService : Service() {
         // media session instead of whatever tab was open last.
         mediaSession?.setSessionActivity(buildSessionActivityIntent(metadata?.tabId ?: ""))
 
-        val notification = buildNotification(title, artist, album, isPlaying, cachedArtworkBitmap)
+        val notification = buildNotification(
+            title, artist, album, isPlaying,
+            if (isPrivate) null else cachedArtworkBitmap,
+            tabId = metadata?.tabId ?: "",
+            isPrivate = isPrivate
+        )
         promoteToForeground(notification)
         android.util.Log.i(TAG, "notify -> ${MediaSessionManager.describeState()}")
         try {
@@ -456,9 +505,10 @@ class MediaPlaybackService : Service() {
                         val currentPlaybackState = MediaSessionManager.playbackState.value
                         val currentIsPlaying = currentPlaybackState == BrowserPlaybackState.PLAYING || currentPlaybackState == BrowserPlaybackState.BUFFERING
                         val currentIsBuffering = currentPlaybackState == BrowserPlaybackState.BUFFERING
-                        val latestTitle = latestMeta?.title ?: title
-                        val latestArtist = latestMeta?.artist ?: artist
-                        val latestAlbum = latestMeta?.album ?: album
+                        val latestIsPrivateMeta = latestMeta?.isPrivate == true
+                        val latestTitle = if (latestIsPrivateMeta) PRIVATE_MEDIA_TITLE else latestMeta?.title ?: title
+                        val latestArtist = if (latestIsPrivateMeta) "Feather Browser" else latestMeta?.artist ?: artist
+                        val latestAlbum = if (latestIsPrivateMeta) "Feather Browser" else latestMeta?.album ?: album
                         val latestDuration = latestMeta?.durationMs ?: durationMs
                         val latestPosition = MediaSessionManager.currentPositionMs.value
 
@@ -481,12 +531,15 @@ class MediaPlaybackService : Service() {
                             )
                         )
 
+                        val latestIsPrivate = latestMeta?.isPrivate == true
                         val updatedNotification = buildNotification(
-                            title = latestTitle,
-                            artist = latestArtist,
-                            album = latestAlbum,
+                            title = if (latestIsPrivate) PRIVATE_MEDIA_TITLE else latestTitle,
+                            artist = if (latestIsPrivate) "Feather Browser" else latestArtist,
+                            album = if (latestIsPrivate) "Feather Browser" else latestAlbum,
                             isPlaying = currentIsPlaying,
-                            artwork = bmp
+                            artwork = if (latestIsPrivate) null else bmp,
+                            tabId = latestMeta?.tabId ?: "",
+                            isPrivate = latestIsPrivate
                         )
                         promoteToForeground(updatedNotification)
                         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -611,14 +664,19 @@ class MediaPlaybackService : Service() {
         artist: String,
         album: String,
         isPlaying: Boolean,
-        artwork: Bitmap?
+        artwork: Bitmap?,
+        tabId: String = "",
+        isPrivate: Boolean = false
     ): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (tabId.isNotBlank()) {
+                putExtra(EXTRA_MEDIA_TAB_ID, tabId)
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
-            0,
+            REQUEST_CODE_CONTENT,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -662,7 +720,14 @@ class MediaPlaybackService : Service() {
             .setSubText(album)
             .setContentIntent(contentPendingIntent)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Private media must not appear on the lock screen at all.
+            .setVisibility(
+                if (isPrivate) {
+                    NotificationCompat.VISIBILITY_SECRET
+                } else {
+                    NotificationCompat.VISIBILITY_PUBLIC
+                }
+            )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true)
             .setOngoing(isPlaying)
@@ -747,9 +812,13 @@ class MediaPlaybackService : Service() {
         return try {
             val proxy = com.example.privacy.ProfileProxyManager.getActiveJavaNetProxy() ?: return null
             val url = URL(urlString)
+            // Artwork URLs come from page metadata: https only, so a page
+            // cannot make the browser fetch cleartext/internal endpoints,
+            // and no redirects (a redirect could downgrade to http).
+            if (!url.protocol.equals("https", ignoreCase = true)) return null
             connection = (url.openConnection(proxy) as HttpURLConnection).apply {
                 doInput = true
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 connectTimeout = 4000
                 readTimeout = 4000
                 setRequestProperty(
@@ -760,11 +829,26 @@ class MediaPlaybackService : Service() {
             connection.connect()
             if (connection.responseCode !in 200..299) {
                 null
+            } else if (connection.contentLengthLong > MAX_ARTWORK_BYTES) {
+                null
             } else {
-                java.io.BufferedInputStream(connection.inputStream).use { stream ->
-                    val raw = BitmapFactory.decodeStream(stream)
-                    if (raw == null) null else prepareArtwork(raw)
+                // Bounded read: a hostile or broken endpoint must not be
+                // able to stream an unbounded body into memory.
+                val bytes = java.io.BufferedInputStream(connection.inputStream).use { stream ->
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = stream.read(chunk)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_ARTWORK_BYTES) return null
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toByteArray()
                 }
+                val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (raw == null) null else prepareArtwork(raw)
             }
         } catch (e: Exception) {
             null
@@ -806,7 +890,7 @@ class MediaPlaybackService : Service() {
         super.onTaskRemoved(rootIntent)
         if (!(MediaSessionManager.playbackState.value == BrowserPlaybackState.PLAYING || MediaSessionManager.playbackState.value == BrowserPlaybackState.BUFFERING)) {
             stopProgressTicker()
-            MediaSessionManager.stopPlayback(this)
+            MediaSessionManager.stopPlayback(this, notifyService = false)
             mediaSession?.setActive(false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -817,6 +901,9 @@ class MediaPlaybackService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Cancel artwork fetches etc. so they cannot post notifications or
+        // touch the released session after the service is gone.
+        serviceJob.cancel()
         stopProgressTicker()
         unregisterNoisyReceiver()
         mediaSession?.setActive(false)

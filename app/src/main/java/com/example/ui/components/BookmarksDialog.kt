@@ -26,7 +26,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.browser.UrlUtils
+import com.example.data.BookmarkExportHelper
 import com.example.data.model.Bookmark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val MAX_BOOKMARK_IMPORT_BYTES = 5 * 1024 * 1024
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +47,8 @@ fun BookmarksScreen(
     onExportBookmarks: () -> String = { "" },
     onImportBookmarks: (String) -> Unit = {},
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSearchBookmarks: ((String) -> Flow<List<Bookmark>>)? = null
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -60,11 +69,28 @@ fun BookmarksScreen(
         }
     }
 
-    val filteredBookmarks = remember(bookmarks, searchQuery, selectedFolder) {
-        bookmarks.filter { bm ->
+    // DAO-backed search over the whole profile; folder filter applies on top.
+    var daoResults by remember { mutableStateOf<List<Bookmark>>(emptyList()) }
+    LaunchedEffect(searchQuery, onSearchBookmarks) {
+        val query = searchQuery.trim()
+        if (query.isBlank() || onSearchBookmarks == null) {
+            daoResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(200)
+        onSearchBookmarks(query).collect { daoResults = it }
+    }
+
+    val searchBase = if (searchQuery.isNotBlank() && onSearchBookmarks != null) {
+        daoResults
+    } else {
+        bookmarks
+    }
+    val filteredBookmarks = remember(searchBase, searchQuery, selectedFolder, onSearchBookmarks) {
+        searchBase.filter { bm ->
             val folderMatch = selectedFolder == "All" ||
                 bm.folderName.trim().ifBlank { "Mobile Bookmarks" }.equals(selectedFolder, ignoreCase = true)
-            val queryMatch = searchQuery.isBlank() ||
+            val queryMatch = searchQuery.isBlank() || onSearchBookmarks != null ||
                 bm.title.contains(searchQuery, ignoreCase = true) ||
                 bm.url.contains(searchQuery, ignoreCase = true) ||
                 bm.folderName.contains(searchQuery, ignoreCase = true)
@@ -72,18 +98,25 @@ fun BookmarksScreen(
         }
     }
 
+    val ioScope = rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/html")
     ) { uri ->
         if (uri != null) {
-            try {
-                val content = onExportBookmarks()
-                context.contentResolver.openOutputStream(uri)?.use { os ->
-                    os.write(content.toByteArray(Charsets.UTF_8))
+            ioScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val content = onExportBookmarks()
+                        val stream = context.contentResolver.openOutputStream(uri)
+                            ?: throw IllegalStateException("Could not open export file")
+                        stream.use { os -> os.write(content.toByteArray(Charsets.UTF_8)) }
+                    }
                 }
-                Toast.makeText(context, "Exported ${bookmarks.size} bookmarks successfully", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                result.onSuccess {
+                    Toast.makeText(context, "Exported ${bookmarks.size} bookmarks successfully", Toast.LENGTH_SHORT).show()
+                }.onFailure { e ->
+                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -92,17 +125,41 @@ fun BookmarksScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            try {
-                val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
-                if (content.isNotBlank()) {
-                    onImportBookmarks(content)
-                } else {
-                    Toast.makeText(context, "Selected file is empty", Toast.LENGTH_SHORT).show()
+            ioScope.launch {
+                // Read off the main thread with a hard size cap so a huge
+                // or hostile file cannot OOM/jank the browser.
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val stream = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Could not open import file")
+                        stream.use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            val out = java.io.ByteArrayOutputStream()
+                            var total = 0
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > MAX_BOOKMARK_IMPORT_BYTES) {
+                                    throw IllegalArgumentException(
+                                        "File too large (max ${MAX_BOOKMARK_IMPORT_BYTES / (1024 * 1024)} MB)"
+                                    )
+                                }
+                                out.write(buffer, 0, read)
+                            }
+                            out.toString(Charsets.UTF_8.name())
+                        }
+                    }
                 }
-            } catch (e: Exception) {
-                Toast.makeText(context, "Import failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                result.onSuccess { content ->
+                    if (content.isNotBlank()) {
+                        onImportBookmarks(content)
+                    } else {
+                        Toast.makeText(context, "Selected file is empty", Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure { e ->
+                    Toast.makeText(context, "Import failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -399,6 +456,7 @@ fun BookmarksScreen(
         EditBookmarkDialog(
             bookmark = target,
             existingFolders = availableFolders.filter { it != "All" },
+            otherBookmarkUrls = bookmarks.filter { it.id != target.id }.map { it.url },
             onSave = { updated ->
                 onUpdateBookmark?.invoke(updated)
                 bookmarkToEdit = null
@@ -412,6 +470,7 @@ fun BookmarksScreen(
 private fun EditBookmarkDialog(
     bookmark: Bookmark,
     existingFolders: List<String>,
+    otherBookmarkUrls: List<String> = emptyList(),
     onSave: (Bookmark) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -420,6 +479,7 @@ private fun EditBookmarkDialog(
     var folder by remember(bookmark.id) {
         mutableStateOf(bookmark.folderName.ifBlank { "Mobile Bookmarks" })
     }
+    var urlError by remember(bookmark.id) { mutableStateOf<String?>(null) }
 
     val suggestedFolders = remember(existingFolders) {
         (listOf("Mobile Bookmarks", "Reading List", "Work", "Dev & Docs") + existingFolders)
@@ -444,9 +504,11 @@ private fun EditBookmarkDialog(
                 )
                 OutlinedTextField(
                     value = url,
-                    onValueChange = { url = it },
+                    onValueChange = { url = it; urlError = null },
                     label = { Text("URL") },
                     singleLine = true,
+                    isError = urlError != null,
+                    supportingText = { urlError?.let { Text(it) } },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -475,12 +537,20 @@ private fun EditBookmarkDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val normalizedUrl = UrlUtils.parseInputToUrl(url)
-                    if (normalizedUrl.isNotBlank()) {
-                        onSave(
+                    // Validate: plain text must not silently become a
+                    // search URL, and duplicates are rejected inline.
+                    val validatedUrl = UrlUtils.validateBookmarkUrl(url)
+                    when {
+                        validatedUrl == null ->
+                            urlError = "Enter a valid URL (e.g. example.com)"
+                        otherBookmarkUrls.any {
+                            BookmarkExportHelper.normalizeUrlForDedupe(it) ==
+                                BookmarkExportHelper.normalizeUrlForDedupe(validatedUrl)
+                        } -> urlError = "Another bookmark already uses this URL"
+                        else -> onSave(
                             bookmark.copy(
-                                title = title.trim().ifBlank { normalizedUrl },
-                                url = normalizedUrl,
+                                title = title.trim().ifBlank { validatedUrl },
+                                url = validatedUrl,
                                 folderName = folder.trim().ifBlank { "Mobile Bookmarks" }
                             )
                         )

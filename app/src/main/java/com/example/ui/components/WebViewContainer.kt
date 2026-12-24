@@ -6,6 +6,7 @@ import android.view.ContextThemeWrapper
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -65,6 +66,7 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
         ?: return DESKTOP_USER_AGENT
     return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/$major.0.0.0 Safari/537.36"
+<<<<<<< HEAD
 }
 
 /**
@@ -133,7 +135,125 @@ private fun isMediaSite(url: String?): Boolean {
            host.contains("bandcamp.com") || host.contains("dailymotion.com") ||
            host.contains("mixcloud.com") || host.contains("audiomack.com") ||
            host.contains("deezer.com")
+=======
+>>>>>>> feat/userscripts
 }
+
+/** Sec-GPC/DNT headers for a navigation, empty when disabled/non-HTTP. */
+internal fun privacySignalHeaders(enabled: Boolean, url: String): Map<String, String> {
+    if (!enabled) return emptyMap()
+    if (!url.startsWith("http://", ignoreCase = true) &&
+        !url.startsWith("https://", ignoreCase = true)
+    ) {
+        return emptyMap()
+    }
+    return mapOf("Sec-GPC" to "1", "DNT" to "1")
+}
+
+/**
+ * The identity a tab presents: desktop mode wins, then the profile's
+ * preset/custom UA. Shared by the UA string, native client hints, and the
+ * injected navigator/client-hints script so they cannot contradict.
+ */
+private fun identityFor(
+    desktop: Boolean,
+    preset: FingerprintPreset,
+    customUserAgent: String?,
+    defaultUserAgent: String?
+): com.example.browser.UserAgentIdentity =
+    if (desktop) {
+        com.example.browser.UserAgentIdentity.fromUserAgentString(
+            desktopUserAgent(defaultUserAgent),
+            FingerprintPreset.LINUX_WORKSTATION
+        )
+    } else {
+        com.example.browser.UserAgentIdentity.derive(preset, customUserAgent, defaultUserAgent)
+    }
+
+/**
+ * Client hints must agree with the UA and preset: without this,
+ * Sec-CH-UA-Mobile stays ?1 and Sec-CH-UA-Platform stays "Android" under a
+ * desktop/Windows/macOS identity, and brands keep the real Chrome major
+ * under a preset UA. The API has no reset-to-default, so the identity is
+ * always written explicitly (including back to mobile/Android).
+ */
+private fun applyUserAgentMetadata(
+    settings: WebSettings,
+    identity: com.example.browser.UserAgentIdentity,
+    defaultUserAgent: String?
+) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+    try {
+        val major = identity.chromeMajor
+            ?: defaultUserAgent?.let { Regex("Chrome/(\\d+)").find(it)?.groupValues?.get(1) }
+            ?: "128"
+        val fullVersion = identity.chromeFullVersion ?: "$major.0.0.0"
+        val metadata = androidx.webkit.UserAgentMetadata.Builder()
+            .setBrandVersionList(
+                listOf(
+                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Chromium").setMajorVersion(major).setFullVersion(fullVersion).build(),
+                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion(fullVersion).build(),
+                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Not_A Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build()
+                )
+            )
+            .setPlatform(identity.uaPlatform)
+            .setPlatformVersion(identity.platformVersion)
+            .setArchitecture(identity.architecture)
+            .setBitness(identity.bitness)
+            .setModel(identity.model)
+            .setMobile(identity.mobile)
+            .build()
+        WebSettingsCompat.setUserAgentMetadata(settings, metadata)
+    } catch (t: Throwable) {
+        android.util.Log.w("FeatherWebView", "UserAgentMetadata override failed", t)
+    }
+}
+
+/**
+ * Desktop layout viewport: pages shipping <meta viewport width=device-width>
+ * otherwise stay at device width under a desktop UA. Force a desktop-width
+ * layout viewport (1280px) like desktop-site mode in Chrome for Android.
+ */
+private const val DESKTOP_VIEWPORT_SCRIPT = """
+(function() {
+  function apply() {
+    try {
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        (document.head || document.documentElement).appendChild(meta);
+      }
+      meta.setAttribute('content', 'width=1280');
+    } catch (e) {}
+  }
+  apply();
+  document.addEventListener('DOMContentLoaded', apply);
+})();
+"""
+
+private fun isMediaSite(url: String?): Boolean =
+    com.example.privacy.HostMatching.isMediaUrl(url)
+
+/** True when [url]'s host is covered by one of the profile's site exceptions. */
+private fun isWhitelistedUrl(url: String?, whitelistedDomains: Set<String>): Boolean =
+    com.example.privacy.HostMatching.urlHostMatchesAny(url, whitelistedDomains)
+
+/**
+ * True when a site exception covers YouTube itself (or a YouTube subdomain),
+ * in which case the YouTube ad script must not be installed at all: document
+ * -start origins cannot exclude a single whitelisted subdomain.
+ */
+private fun isYouTubeWhitelisted(whitelistedDomains: Set<String>): Boolean =
+    whitelistedDomains.any { exception ->
+        com.example.privacy.HostMatching.YOUTUBE_DOMAINS.any { youtube ->
+            com.example.privacy.HostMatching.isSameOrSubdomain(exception, youtube) ||
+                com.example.privacy.HostMatching.isSameOrSubdomain(youtube, exception)
+        }
+    }
 
 private val MEDIA_SCRIPT_ORIGINS: Set<String> = setOf(
     "https://*.youtube.com", "https://youtube.com", "https://*.youtu.be", "https://youtu.be",
@@ -164,12 +284,6 @@ private fun removeDocumentStartScripts(webView: WebView) {
     }
 }
 
-private val ephemeralPrivateSeed: Long by lazy {
-    var s = java.security.SecureRandom().nextLong()
-    while (s == 0L) s = java.security.SecureRandom().nextLong()
-    s
-}
-
 private fun installDocumentStartScripts(
     webView: WebView,
     profileId: String,
@@ -183,7 +297,12 @@ private fun installDocumentStartScripts(
     webRtcProtectionEnabled: Boolean,
     isPrivate: Boolean,
     userScript: String? = null,
+<<<<<<< HEAD
     isDesktopMode: Boolean = false
+=======
+    isDesktopMode: Boolean = false,
+    whitelistedDomains: Set<String> = emptySet()
+>>>>>>> feat/userscripts
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -191,7 +310,7 @@ private fun installDocumentStartScripts(
         return
     }
     val scripts = mutableListOf<Pair<String, Set<String>>>()
-    if (adBlockEnabled) {
+    if (adBlockEnabled && !isYouTubeWhitelisted(whitelistedDomains)) {
         scripts += YouTubeAdBlocker.getYouTubeAdBlockScript() to YOUTUBE_SCRIPT_ORIGINS
     }
     // The media-session bridge is independent of background play. It must be present so
@@ -413,19 +532,36 @@ class PersistentWebView(context: Context) : WebView(context) {
     }
 }
 
+/**
+ * Page -> media-session bridge. The interface object is visible to every
+ * page in the tab, so each call is origin-gated: only known media/YouTube
+ * hosts (the same set the media script is installed on) may drive the
+ * system media session. Any other site calling FeatherMediaBridge directly
+ * is ignored.
+ */
 class FeatherMediaBridge(
     private val context: Context,
-    private val tabId: String
+    private val tabId: String,
+    private val isPrivate: Boolean = false,
+    private val urlProvider: () -> String? = { null }
 ) {
+    private fun isAllowedOrigin(): Boolean =
+        com.example.privacy.HostMatching.isMediaUrl(urlProvider())
+
     @JavascriptInterface
     fun updateMetadata(title: String, artist: String, album: String, artworkUrl: String) {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updateMetadata(context, tabId, title, artist, album, artworkUrl)
+            MediaSessionManager.updateMetadata(
+                context, tabId, title, artist, album, artworkUrl,
+                isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun updatePlaybackState(stateStr: String) {
+        if (!isAllowedOrigin()) return
         try {
             val state = when (stateStr.trim().uppercase()) {
                 "PLAYING", "TRUE" -> BrowserPlaybackState.PLAYING
@@ -433,12 +569,13 @@ class FeatherMediaBridge(
                 "STOPPED", "ENDED" -> BrowserPlaybackState.ENDED
                 else -> BrowserPlaybackState.PAUSED
             }
-            MediaSessionManager.updatePlaybackState(context, tabId, state)
+            MediaSessionManager.updatePlaybackState(context, tabId, state, isPrivate = isPrivate)
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun updateProgress(positionMs: Long, durationMs: Long) {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.updateProgress(context, tabId, positionMs, durationMs)
         } catch (e: Throwable) { }
@@ -446,6 +583,7 @@ class FeatherMediaBridge(
 
     @JavascriptInterface
     fun updatePlaybackRate(rate: Double) {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.updatePlaybackRate(context, tabId, rate.toFloat())
         } catch (e: Throwable) { }
@@ -453,25 +591,124 @@ class FeatherMediaBridge(
 
     @JavascriptInterface
     fun onMediaPlaying(title: String, artist: String) {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updateMetadata(context, tabId, title, artist)
-            MediaSessionManager.updatePlaybackState(context, tabId, BrowserPlaybackState.PLAYING)
+            // Claim ownership by playing before publishing metadata.
+            MediaSessionManager.updatePlaybackState(
+                context, tabId, BrowserPlaybackState.PLAYING, isPrivate = isPrivate
+            )
+            MediaSessionManager.updateMetadata(
+                context, tabId, title, artist, isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun onMediaPaused() {
+        if (!isAllowedOrigin()) return
         try {
-            MediaSessionManager.updatePlaybackState(context, tabId, BrowserPlaybackState.PAUSED)
+            MediaSessionManager.updatePlaybackState(
+                context, tabId, BrowserPlaybackState.PAUSED, isPrivate = isPrivate
+            )
         } catch (e: Throwable) { }
     }
 
     @JavascriptInterface
     fun onMediaEnded() {
+        if (!isAllowedOrigin()) return
         try {
             MediaSessionManager.onMediaEnded(context, tabId)
         } catch (e: Throwable) { }
     }
+}
+
+/**
+ * Extracts a blob: URL's bytes inside the originating page (the only place
+ * the blob exists) and hands the resulting data: URL to the ViewModel.
+ * The JS bridge is one-shot and token-guarded: page scripts cannot forge a
+ * result without the token, which never enters the page DOM, and the
+ * interface is removed after the first result or a 30s timeout.
+ */
+private fun extractBlobDownload(
+    webView: WebView,
+    action: WebViewAction.ExtractBlobDownload,
+    viewModel: BrowserViewModel
+) {
+    val token = java.util.UUID.randomUUID().toString()
+    var finished = false
+    val handler = Handler(Looper.getMainLooper())
+
+    fun finish(dataUrl: String?, error: String?) {
+        if (finished) return
+        finished = true
+        handler.removeCallbacksAndMessages(token)
+        try {
+            webView.removeJavascriptInterface("FeatherBlobBridge")
+        } catch (_: Throwable) { }
+        viewModel.onBlobDownloadExtracted(
+            dataUrl = dataUrl,
+            filename = action.filename,
+            mimeType = action.mimeType,
+            recordProfileId = action.recordProfileId,
+            isPrivate = action.isPrivate,
+            error = error
+        )
+    }
+
+    val bridge = object {
+        @JavascriptInterface
+        fun onResult(resultToken: String, json: String) {
+            if (resultToken != token) return
+            webView.post {
+                try {
+                    val parsed = org.json.JSONObject(json)
+                    if (parsed.optBoolean("ok")) {
+                        finish(parsed.optString("data").takeIf { it.isNotBlank() }, null)
+                    } else {
+                        finish(null, parsed.optString("error").ifBlank { "extraction failed" })
+                    }
+                } catch (e: Throwable) {
+                    finish(null, e.message)
+                }
+            }
+        }
+    }
+
+    try {
+        webView.addJavascriptInterface(bridge, "FeatherBlobBridge")
+    } catch (e: Throwable) {
+        finish(null, e.message)
+        return
+    }
+    handler.postAtTime(
+        { finish(null, "timed out waiting for page") },
+        token,
+        android.os.SystemClock.uptimeMillis() + 30_000
+    )
+
+    val quotedUrl = org.json.JSONObject.quote(action.blobUrl)
+    val quotedToken = org.json.JSONObject.quote(token)
+    val script = """
+        (function() {
+          var token = $quotedToken;
+          function done(ok, data, error) {
+            try {
+              window.FeatherBlobBridge.onResult(token, JSON.stringify(
+                {ok: ok, data: data || '', error: error || ''}));
+            } catch (e) {}
+          }
+          fetch($quotedUrl).then(function(r) { return r.blob(); }).then(function(b) {
+            if (b.size > 33554432) { done(false, '', 'file too large (over 32 MB)'); return; }
+            var reader = new FileReader();
+            reader.onload = function() { done(true, String(reader.result || ''), ''); };
+            reader.onerror = function() { done(false, '', 'could not read blob'); };
+            reader.readAsDataURL(b);
+          }).catch(function(e) {
+            done(false, '', String((e && e.message) || e));
+          });
+        })();
+    """.trimIndent()
+    webView.evaluateJavascript(script, null)
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -487,6 +724,8 @@ fun WebViewContainer(
     httpsMode: HttpsMode,
     isDarkTheme: Boolean,
     currentProfile: BrowserProfile?,
+    tabProfileId: String = currentProfile?.id ?: WebViewProfileManager.DEFAULT_PROFILE_ID,
+    privateFingerprintSeed: Long = 0L,
     viewModel: BrowserViewModel,
     actions: SharedFlow<WebViewAction>,
     isActive: Boolean = true,
@@ -502,6 +741,11 @@ fun WebViewContainer(
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    // Current top-level URL for the media bridge origin gate (bridge calls
+    // arrive off the UI thread, where WebView.url must not be read).
+    val mediaOriginUrl = remember(tabId) {
+        java.util.concurrent.atomic.AtomicReference<String?>(initialUrl)
+    }
     var defaultUserAgent by remember { mutableStateOf<String?>(null) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -588,10 +832,14 @@ fun WebViewContainer(
     // This is enforced via the ContextThemeWrapper used to create the WebView below.
     val effectiveDark = isDarkTheme
 
+    // Derived from the TAB's profile, never from whichever profile happens
+    // to be current: retained WebViews of another profile (profile-switch
+    // race) keep their own cookie jar/identity instead of adopting the new
+    // current profile's.
     val effectiveProfileId = if (isPrivate) {
         WebViewProfileManager.PRIVATE_PROFILE_ID
     } else {
-        currentProfile?.id ?: WebViewProfileManager.DEFAULT_PROFILE_ID
+        tabProfileId
     }
     val profilePreset = remember(currentProfile?.fingerprintPreset) {
         FingerprintPreset.fromString(currentProfile?.fingerprintPreset)
@@ -599,7 +847,9 @@ fun WebViewContainer(
     val activePreset = if (isPrivate) FingerprintPreset.DEFAULT else profilePreset
     val effectiveCustomUserAgent = if (isPrivate) "" else currentProfile?.customUserAgent
     val effectiveFingerprintSeed = if (isPrivate) {
-        ephemeralPrivateSeed
+        // Rotated by the ViewModel on every private-session entry.
+        privateFingerprintSeed.takeIf { it != 0L }
+            ?: (effectiveProfileId.hashCode().toLong() or 0x100000001L)
     } else {
         (currentProfile?.fingerprintSeed?.takeIf { it != 0L }) ?: (effectiveProfileId.hashCode().toLong() or 0x100000001L)
     }
@@ -610,6 +860,7 @@ fun WebViewContainer(
     }
 
     val activeSearchEngine = viewModel.searchEngine.collectAsState().value
+    val currentSearchEngine by rememberUpdatedState(activeSearchEngine)
     val currentHttpsMode by rememberUpdatedState(httpsMode)
     // WebViewClient instances outlive recomposition. Always read the latest values instead
     // of the ones captured when the WebView was first constructed.
@@ -636,18 +887,11 @@ fun WebViewContainer(
             }
             when (action) {
                 is WebViewAction.LoadUrl -> {
-                    val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                    val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                    webView.settings.allowFileAccess = action.url.startsWith(safeProfileOffline) ||
-                        (action.url.startsWith(safeOfflineRoot) && !action.url.removePrefix(safeOfflineRoot).contains('/'))
-                    val headers = if (currentSendPrivacySignals &&
-                        (action.url.startsWith("http://", ignoreCase = true) ||
-                            action.url.startsWith("https://", ignoreCase = true))
-                    ) {
-                        mapOf("Sec-GPC" to "1", "DNT" to "1")
-                    } else {
-                        emptyMap()
-                    }
+                    webView.settings.allowFileAccess =
+                        com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                            action.url, context.filesDir, effectiveProfileId
+                        )
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url)
                     if (headers.isNotEmpty()) {
                         webView.loadUrl(action.url, headers)
                     } else {
@@ -655,7 +899,19 @@ fun WebViewContainer(
                     }
                 }
                 is WebViewAction.Reload -> {
-                    webView.reload()
+                    // reload() does not resend extra headers, so a sanitized/
+                    // upgraded page would lose Sec-GPC/DNT. Re-load GET pages
+                    // with headers; non-HTTP pages keep plain reload.
+                    val currentUrl = webView.url.orEmpty()
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                    if (headers.isNotEmpty()) {
+                        webView.loadUrl(currentUrl, headers)
+                    } else {
+                        webView.reload()
+                    }
+                }
+                is WebViewAction.ExtractBlobDownload -> {
+                    extractBlobDownload(webView, action, viewModel)
                 }
                 is WebViewAction.StopLoading -> {
                     webView.stopLoading()
@@ -676,8 +932,28 @@ fun WebViewContainer(
                     if (!ua.isNullOrBlank()) {
                         webView.settings.userAgentString = ua
                     }
+<<<<<<< HEAD
                     applyUserAgentMetadata(webView.settings, action.enabled, defaultUserAgent)
                     webView.reload()
+=======
+                    applyUserAgentMetadata(
+                        webView.settings,
+                        identityFor(
+                            action.enabled,
+                            currentPresetState,
+                            currentCustomUserAgentState,
+                            defaultUserAgent
+                        ),
+                        defaultUserAgent
+                    )
+                    val currentUrl = webView.url.orEmpty()
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                    if (headers.isNotEmpty()) {
+                        webView.loadUrl(currentUrl, headers)
+                    } else {
+                        webView.reload()
+                    }
+>>>>>>> feat/userscripts
                 }
                 is WebViewAction.FindAllAsync -> {
                     if (action.query.isNotBlank()) {
@@ -730,15 +1006,20 @@ fun WebViewContainer(
                             try {
                                 var title = document.querySelector('h1')?.innerText || document.title || '';
                                 var byline = document.querySelector('.byline, .author, [rel="author"], [itemprop="author"]')?.innerText || '';
-                                var article = document.querySelector('article, main, [role="main"], .post-content, .article-body, .entry-content');
-                                var text = '';
-                                if (article) {
-                                    text = article.innerText;
-                                } else {
-                                    var paragraphs = Array.from(document.querySelectorAll('p'))
-                                        .map(function(p) { return p.innerText.trim(); })
-                                        .filter(function(t) { return t.length > 25; });
-                                    text = paragraphs.join('\n\n');
+                                var candidates = Array.from(document.querySelectorAll('article, main, [role="main"], .post-content, .article-body, .entry-content'));
+                                var article = null;
+                                var bestLen = 0;
+                                candidates.forEach(function(c) {
+                                    var len = (c.innerText || '').trim().length;
+                                    if (len > bestLen) { bestLen = len; article = c; }
+                                });
+                                var paragraphs = Array.from(document.querySelectorAll('p'))
+                                    .map(function(p) { return p.innerText.trim(); })
+                                    .filter(function(t) { return t.length > 25; });
+                                var paragraphText = paragraphs.join('\n\n');
+                                var text = article ? article.innerText : '';
+                                if (paragraphText.length > text.trim().length) {
+                                    text = paragraphText;
                                 }
                                 if (!text || text.length < 50) {
                                     text = document.body ? document.body.innerText : '';
@@ -801,7 +1082,7 @@ fun WebViewContainer(
             canGoForward = webView.canGoForward()
         )
         webView.url?.takeIf { it.isNotBlank() }?.let { viewModel.onUrlChanged(tabId, it) }
-        webView.title?.takeIf { it.isNotBlank() }?.let { viewModel.onTitleChanged(tabId, it) }
+        webView.title?.takeIf { it.isNotBlank() }?.let { viewModel.onTitleChanged(tabId, it, webView.url) }
     }
 
     // Clean up WebView memory, media players, and textures when tab is closed
@@ -840,7 +1121,12 @@ fun WebViewContainer(
         effectiveWebRtcProtection,
         isPrivate,
         combinedUserScript,
+<<<<<<< HEAD
         isDesktopMode
+=======
+        isDesktopMode,
+        whitelistedDomains
+>>>>>>> feat/userscripts
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         if (supportsDocumentStart) {
@@ -857,7 +1143,12 @@ fun WebViewContainer(
                 webRtcProtectionEnabled = effectiveWebRtcProtection,
                 isPrivate = isPrivate,
                 userScript = combinedUserScript,
+<<<<<<< HEAD
                 isDesktopMode = isDesktopMode
+=======
+                isDesktopMode = isDesktopMode,
+                whitelistedDomains = whitelistedDomains
+>>>>>>> feat/userscripts
             )
         }
         val currentUrl = webView.url ?: return@LaunchedEffect
@@ -867,6 +1158,14 @@ fun WebViewContainer(
             }
             if (hideCookieBanners) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(), null)
+            } else {
+                // Immediate teardown: drop the hide-CSS and re-arm guard so
+                // banners return without waiting for a reload.
+                webView.evaluateJavascript(
+                    "(function(){try{var s=document.getElementById('__feather_cookie_css');" +
+                        "if(s)s.remove();window.__feather_cookie_guard_active=false;}catch(e){}})()",
+                    null
+                )
             }
             if (isMediaSite(currentUrl)) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateMediaSessionScript(), null)
@@ -874,7 +1173,8 @@ fun WebViewContainer(
                     webView.evaluateJavascript(FingerprintScriptGenerator.generateBackgroundPlayShimScript(), null)
                 }
             }
-            if (isAdBlockEnabled && YouTubeAdBlocker.isYouTube(currentUrl)) {
+            if (isAdBlockEnabled && YouTubeAdBlocker.isYouTube(currentUrl) &&
+                !isWhitelistedUrl(currentUrl, currentWhitelistedDomains)) {
                 webView.evaluateJavascript(YouTubeAdBlocker.getYouTubeAdBlockScript(), null)
             }
             val shouldSpoofNavigator = !isPrivate &&
@@ -918,6 +1218,51 @@ fun WebViewContainer(
                     if (this is PersistentWebView) {
                         this.allowBackgroundPlayback = false
                         webViewClient = object : WebViewClient() {
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                val activity = context.findActivity()
+                                val failingUrl = error?.url ?: view?.url ?: ""
+                                if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                                    handler?.cancel()
+                                    return
+                                }
+                                val host = try { Uri.parse(failingUrl).host ?: failingUrl } catch (e: Exception) { failingUrl }
+                                val reason = when (error?.primaryError) {
+                                    SslError.SSL_EXPIRED -> "The certificate has expired."
+                                    SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
+                                    SslError.SSL_NOTYETVALID -> "The certificate is not yet valid."
+                                    SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted."
+                                    SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
+                                    SslError.SSL_INVALID -> "The certificate is invalid."
+                                    else -> "The certificate could not be verified."
+                                }
+                                try {
+                                    android.app.AlertDialog.Builder(activity)
+                                        .setTitle("Secure Connection Failed")
+                                        .setMessage("$reason\n\n$host\n\nProceeding may expose your data to interception.")
+                                        .setPositiveButton("Proceed") { _, _ -> handler?.proceed() }
+                                        .setNegativeButton("Cancel") { _, _ ->
+                                            handler?.cancel()
+                                            val customHtml = ErrorPageHtml.buildErrorPage(
+                                                failingUrl = failingUrl,
+                                                errorCode = -11,
+                                                description = "ERR_SSL_PROTOCOL_ERROR",
+                                                isDarkTheme = effectiveDark,
+                                                searchQueryUrl = currentSearchEngine.searchUrl
+                                            )
+                                            view?.loadDataWithBaseURL(failingUrl, customHtml, "text/html", "UTF-8", null)
+                                            viewModel.onPageLoadError(tabId, failingUrl)
+                                        }
+                                        .setOnCancelListener { handler?.cancel() }
+                                        .show()
+                                } catch (e: Throwable) {
+                                    handler?.cancel()
+                                }
+                            }
+
                             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
                         }
                         webChromeClient = WebChromeClient()
@@ -967,12 +1312,29 @@ fun WebViewContainer(
                         onScrollChangedListener = { deltaY, scrollY ->
                             viewModel.onWebScroll(deltaY, scrollY)
                         }
+<<<<<<< HEAD
                         addJavascriptInterface(FeatherMediaBridge(ctx.applicationContext, tabId), "FeatherMediaBridge")
                         val userScriptBridge = FeatherUserScriptBridge(
                             java.lang.ref.WeakReference(this),
                             profileIdProvider = { currentProfileIdRef },
                             activityContext = ctx
                         )
+=======
+                        addJavascriptInterface(
+                            FeatherMediaBridge(
+                                ctx.applicationContext,
+                                tabId,
+                                isPrivate = isPrivate,
+                                urlProvider = { mediaOriginUrl.get() }
+                            ),
+                            "FeatherMediaBridge"
+                        )
+                        val userScriptBridge = FeatherUserScriptBridge(
+                            java.lang.ref.WeakReference(this),
+                            profileIdProvider = { currentProfileIdRef },
+                            activityContext = ctx
+                        )
+>>>>>>> feat/userscripts
                         addJavascriptInterface(userScriptBridge, UserScriptEngine.BRIDGE_NAME)
                         UserScriptManager.registerWebView(this, userScriptBridge)
                         layoutParams = ViewGroup.LayoutParams(
@@ -1028,13 +1390,48 @@ fun WebViewContainer(
                                                     url = linkUrl,
                                                     title = title,
                                                     imageUrl = src,
-                                                    type = menuType
+                                                    type = menuType,
+                                                    tabId = tabId,
+                                                    profileId = effectiveProfileId,
+                                                    isPrivate = isPrivate,
+                                                    userAgent = settings.userAgentString.orEmpty(),
+                                                    pageUrl = url
                                                 )
                                             )
                                         }
                                     }
                                     requestFocusNodeHref(msg)
                                     true
+                                }
+                                WebView.HitTestResult.PHONE_TYPE,
+                                WebView.HitTestResult.EMAIL_TYPE,
+                                WebView.HitTestResult.GEO_TYPE -> {
+                                    if (extra.isNullOrBlank()) {
+                                        false
+                                    } else {
+                                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        val menuType = when (type) {
+                                            WebView.HitTestResult.PHONE_TYPE -> ContextMenuType.PHONE
+                                            WebView.HitTestResult.EMAIL_TYPE -> ContextMenuType.EMAIL
+                                            else -> ContextMenuType.GEO
+                                        }
+                                        val targetUrl = when (menuType) {
+                                            ContextMenuType.PHONE ->
+                                                if (extra.startsWith("tel:", ignoreCase = true)) extra else "tel:$extra"
+                                            ContextMenuType.EMAIL ->
+                                                if (extra.startsWith("mailto:", ignoreCase = true)) extra else "mailto:$extra"
+                                            else ->
+                                                if (extra.startsWith("geo:", ignoreCase = true)) extra else "geo:0,0?q=${Uri.encode(extra)}"
+                                        }
+                                        viewModel.showContextMenu(
+                                            ContextMenuData(
+                                                url = targetUrl,
+                                                title = extra,
+                                                type = menuType
+                                            )
+                                        )
+                                        true
+                                    }
                                 }
                                 else -> false
                             }
@@ -1060,10 +1457,10 @@ fun WebViewContainer(
                             builtInZoomControls = true
                             displayZoomControls = false
                             textZoom = pageTextZoom.coerceIn(50, 200)
-                            val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                            val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                            allowFileAccess = initialUrl.startsWith(safeProfileOffline) ||
-                                (initialUrl.startsWith(safeOfflineRoot) && !initialUrl.removePrefix(safeOfflineRoot).contains('/'))
+                            allowFileAccess =
+                                com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                                    initialUrl, context.filesDir, effectiveProfileId
+                                )
                             allowContentAccess = false
                             setSupportMultipleWindows(true)
                             mediaPlaybackRequiresUserGesture = false
@@ -1076,7 +1473,20 @@ fun WebViewContainer(
                                 activePreset.userAgent.isNotBlank() -> activePreset.userAgent
                                 else -> defaultUserAgent ?: settings.userAgentString
                             }
+<<<<<<< HEAD
                             applyUserAgentMetadata(this, isDesktopMode, defaultUserAgent)
+=======
+                            applyUserAgentMetadata(
+                                this,
+                                identityFor(
+                                    isDesktopMode,
+                                    activePreset,
+                                    effectiveCustomUserAgent,
+                                    defaultUserAgent
+                                ),
+                                defaultUserAgent
+                            )
+>>>>>>> feat/userscripts
 
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 safeBrowsingEnabled = true
@@ -1106,12 +1516,21 @@ fun WebViewContainer(
 
                         // Find in page listener: update match index and count on every search & navigation step
                         setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                            viewModel.onFindMatchResult(activeMatchOrdinal, numberOfMatches)
+                            viewModel.onFindMatchResult(tabId, activeMatchOrdinal, numberOfMatches)
                         }
 
                         // Download Listener
                         setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-                            viewModel.handleDownloadRequest(url, userAgent, contentDisposition, mimetype, contentLength)
+                            viewModel.handleDownloadRequest(
+                                url = url,
+                                userAgent = userAgent,
+                                contentDisposition = contentDisposition,
+                                mimetype = mimetype,
+                                contentLength = contentLength,
+                                originatingTabId = tabId,
+                                originatingProfileId = effectiveProfileId,
+                                isPrivateOrigin = isPrivate
+                            )
                         }
 
                         // Custom WebViewClient with Render Process Crash Protection and Custom Error Page
@@ -1121,12 +1540,23 @@ fun WebViewContainer(
                                 request: WebResourceRequest?
                             ): WebResourceResponse? {
                                 val uri = request?.url ?: return null
-                                val host = uri.host ?: ""
-                                val isWhitelisted = currentWhitelistedDomains.any {
-                                    com.example.browser.UrlUtils.isSameOrSubdomain(host, it)
-                                }
+                                // Site exceptions describe the top-level page the
+                                // user whitelisted, not every subresource host:
+                                // whitelisting example.com must also allow the
+                                // third-party requests that page makes.
+                                val pageHost = com.example.privacy.HostMatching.hostOfUrl(view?.url)
+                                val isWhitelisted = pageHost != null &&
+                                    currentWhitelistedDomains.any {
+                                        com.example.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
+                                    }
 
-                                if (ContentBlocker.shouldBlock(uri, currentAdBlockEnabled, isWhitelisted)) {
+                                if (ContentBlocker.shouldBlock(
+                                        uri,
+                                        currentAdBlockEnabled,
+                                        isWhitelisted,
+                                        isForMainFrame = request.isForMainFrame
+                                    )
+                                ) {
                                     ContentBlocker.recordBlockForTab(tabId)
                                     return ContentBlocker.createEmptyResponse(uri)
                                 }
@@ -1135,6 +1565,10 @@ fun WebViewContainer(
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
+<<<<<<< HEAD
+=======
+                                mediaOriginUrl.set(url)
+>>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     viewModel.onPageStarted(tabId, it)
@@ -1173,7 +1607,8 @@ fun WebViewContainer(
                                                 )
                                             }
                                         }
-                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(committedUrl)) {
+                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(committedUrl) &&
+                                            !isWhitelistedUrl(committedUrl, currentWhitelistedDomains)) {
                                             view?.evaluateJavascript(
                                                 YouTubeAdBlocker.getYouTubeAdBlockScript(),
                                                 null
@@ -1211,14 +1646,29 @@ fun WebViewContainer(
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
+<<<<<<< HEAD
+=======
+                                mediaOriginUrl.set(url)
+>>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
-                                    viewModel.onUrlChanged(tabId, it)
+                                    // History-API (SPA) route changes arrive
+                                    // here without a page load; the ViewModel
+                                    // records them as visits.
+                                    viewModel.onUrlChanged(
+                                        tabId,
+                                        it,
+                                        fromHistoryUpdate = !isReload
+                                    )
                                 }
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
+<<<<<<< HEAD
+=======
+                                mediaOriginUrl.set(url)
+>>>>>>> feat/userscripts
                                 UserScriptManager.updatePageUrl(view, url)
                                 // Fallback for WebViews without document-start
                                 // script support: run user scripts at page
@@ -1232,11 +1682,31 @@ fun WebViewContainer(
                                         view?.evaluateJavascript(script, null)
                                     }
                                 }
-                                url?.let {
-                                    viewModel.onPageFinished(tabId, it)
+                                url?.let { finishedUrl ->
+                                    viewModel.onPageFinished(tabId, finishedUrl, view?.title)
+                                    view?.title?.let { pageTitle ->
+                                        viewModel.onTitleChanged(tabId, pageTitle, finishedUrl)
+                                    }
                                 }
-                                view?.title?.let {
-                                    viewModel.onTitleChanged(tabId, it)
+                                if (!isPrivate && view != null &&
+                                    !com.example.browser.FaviconLoader.hasCached(effectiveProfileId, url)
+                                ) {
+                                    try {
+                                        view.evaluateJavascript(
+                                            "(function(){var l=document.querySelector('link[rel~=icon],link[rel=apple-touch-icon],link[rel=\"shortcut icon\"]');return l?l.href:'';})()",
+                                            { result ->
+                                                val href = result?.trim()?.trim('"')
+                                                if (!href.isNullOrBlank() && href != "null") {
+                                                    com.example.browser.FaviconLoader.noteDeclaredIcon(
+                                                        profileId = effectiveProfileId,
+                                                        pageUrl = url,
+                                                        iconUrl = href,
+                                                        isPrivate = isPrivate
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    } catch (e: Exception) { }
                                 }
                                 viewModel.onNavigationStateChanged(
                                     tabId = tabId,
@@ -1261,7 +1731,8 @@ fun WebViewContainer(
                                                 )
                                             }
                                         }
-                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(finishedUrl)) {
+                                        if (currentAdBlockEnabled && YouTubeAdBlocker.isYouTube(finishedUrl) &&
+                                            !isWhitelistedUrl(finishedUrl, currentWhitelistedDomains)) {
                                             view?.evaluateJavascript(
                                                 YouTubeAdBlocker.getYouTubeAdBlockScript(),
                                                 null
@@ -1323,7 +1794,17 @@ fun WebViewContainer(
                                         description = description
                                     )
                                     if (!fallbackUrl.isNullOrBlank()) {
-                                        view?.loadUrl(fallbackUrl)
+                                        val cleanFallback = UrlSanitizer.sanitize(
+                                            fallbackUrl, currentStripTrackingParams
+                                        )
+                                        val headers = privacySignalHeaders(
+                                            currentSendPrivacySignals, cleanFallback
+                                        )
+                                        if (headers.isNotEmpty()) {
+                                            view?.loadUrl(cleanFallback, headers)
+                                        } else {
+                                            view?.loadUrl(cleanFallback)
+                                        }
                                         return
                                     }
 
@@ -1332,7 +1813,7 @@ fun WebViewContainer(
                                         errorCode = errCode,
                                         description = description,
                                         isDarkTheme = effectiveDark,
-                                        searchQueryUrl = activeSearchEngine.searchUrl
+                                        searchQueryUrl = currentSearchEngine.searchUrl
                                     )
 
                                     view?.loadDataWithBaseURL(
@@ -1400,7 +1881,14 @@ fun WebViewContainer(
                                 request: WebResourceRequest?
                             ): Boolean {
                                 val uri = request?.url ?: return false
-                                return handleUrlOverride(view, uri.toString())
+                                return handleUrlOverride(
+                                    view = view,
+                                    url = uri.toString(),
+                                    isMainFrame = request.isForMainFrame,
+                                    method = request.method ?: "GET",
+                                    hasGesture = request.hasGesture(),
+                                    referer = request.requestHeaders?.get("Referer")
+                                )
                             }
 
                             @Deprecated("Deprecated in Java")
@@ -1409,7 +1897,36 @@ fun WebViewContainer(
                                 return handleUrlOverride(view, url)
                             }
 
-                            private fun handleUrlOverride(view: WebView?, url: String): Boolean {
+                            private fun loadWithPrivacyHeaders(
+                                view: WebView?,
+                                targetUrl: String,
+                                referer: String?
+                            ) {
+                                val headers = privacySignalHeaders(
+                                    currentSendPrivacySignals, targetUrl
+                                ).toMutableMap()
+                                if (!referer.isNullOrBlank()) {
+                                    headers["Referer"] = referer
+                                }
+                                if (headers.isNotEmpty()) {
+                                    view?.loadUrl(targetUrl, headers)
+                                } else {
+                                    view?.loadUrl(targetUrl)
+                                }
+                            }
+
+                            private fun handleUrlOverride(
+                                view: WebView?,
+                                url: String,
+                                isMainFrame: Boolean = true,
+                                method: String = "GET",
+                                hasGesture: Boolean = false,
+                                referer: String? = null
+                            ): Boolean {
+                                if (url.startsWith("feather://home", ignoreCase = true)) {
+                                    viewModel.goHome()
+                                    return true
+                                }
                                 val sanitizedUrl = UrlSanitizer.sanitize(url, currentStripTrackingParams)
                                 // Route HTTP links through the ViewModel so Prefer HTTPS can
                                 // retry the original address when the upgrade is unavailable.
@@ -1421,7 +1938,7 @@ fun WebViewContainer(
                                         if (upgradedUrl == null) {
                                             android.widget.Toast.makeText(context, "HTTPS-only mode blocked this insecure link", android.widget.Toast.LENGTH_SHORT).show()
                                         } else {
-                                            view?.loadUrl(upgradedUrl)
+                                            loadWithPrivacyHeaders(view, upgradedUrl, referer)
                                         }
                                     }
                                     return true
@@ -1432,19 +1949,36 @@ fun WebViewContainer(
                                     return true
                                 }
                                 if (secureUrl != url) {
-                                    view?.loadUrl(secureUrl)
+                                    // Sanitized/upgraded reload keeps privacy headers.
+                                    loadWithPrivacyHeaders(view, secureUrl, referer)
                                     return true
                                 }
                                 if (sanitizedUrl.startsWith("file://", ignoreCase = true)) {
-                                    val safeOfflineRoot = "file://${context.filesDir.absolutePath}/offline_pages/"
-                                    val safeProfileOffline = "${safeOfflineRoot}${effectiveProfileId}/"
-                                    val allowed = sanitizedUrl.startsWith(safeProfileOffline) ||
-                                        (sanitizedUrl.startsWith(safeOfflineRoot) && !sanitizedUrl.removePrefix(safeOfflineRoot).contains('/'))
+                                    val allowed =
+                                        com.example.privacy.OfflinePaths.isAllowedOfflineUrl(
+                                            sanitizedUrl, context.filesDir, effectiveProfileId
+                                        )
+                                    view?.settings?.allowFileAccess = allowed
                                     return !allowed
                                 }
-                                if (sanitizedUrl.startsWith("http://", ignoreCase = true) || 
-                                    sanitizedUrl.startsWith("https://", ignoreCase = true) ||
-                                    sanitizedUrl.startsWith("about:", ignoreCase = true) ||
+                                if (sanitizedUrl.startsWith("http://", ignoreCase = true) ||
+                                    sanitizedUrl.startsWith("https://", ignoreCase = true)) {
+                                    // In-page navigation: intercept user-gesture
+                                    // main-frame GETs so Sec-GPC/DNT headers are
+                                    // sent. Non-gesture navigations (JS
+                                    // redirects, server redirect chains) are left
+                                    // to WebView to avoid breaking history/POST
+                                    // semantics; they still get the JS privacy
+                                    // signals (navigator.globalPrivacyControl).
+                                    if (isMainFrame && method.equals("GET", ignoreCase = true) &&
+                                        hasGesture && currentSendPrivacySignals
+                                    ) {
+                                        loadWithPrivacyHeaders(view, secureUrl, referer)
+                                        return true
+                                    }
+                                    return false
+                                }
+                                if (sanitizedUrl.startsWith("about:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("javascript:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("data:", ignoreCase = true) ||
                                     sanitizedUrl.startsWith("blob:", ignoreCase = true)) {
@@ -1464,7 +1998,17 @@ fun WebViewContainer(
                                             val parsedIntent = android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
                                             val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
                                             if (!fallbackUrl.isNullOrBlank()) {
-                                                view?.loadUrl(fallbackUrl)
+                                                val cleanFallback = UrlSanitizer.sanitize(
+                                                    fallbackUrl, currentStripTrackingParams
+                                                )
+                                                val headers = privacySignalHeaders(
+                                                    currentSendPrivacySignals, cleanFallback
+                                                )
+                                                if (headers.isNotEmpty()) {
+                                                    view?.loadUrl(cleanFallback, headers)
+                                                } else {
+                                                    view?.loadUrl(cleanFallback)
+                                                }
                                                 return true
                                             }
                                         } catch (ex: Exception) { }
@@ -1504,24 +2048,78 @@ fun WebViewContainer(
                                 // redirects, and disable third-party cookies on it.
                                 WebViewProfileManager.applyToWebView(popup, effectiveProfileId)
                                 WebViewProfileManager.configureCookies(popup, effectiveProfileId, currentBlockThirdPartyCookies)
-                                popup.settings.javaScriptEnabled = false
-                                popup.settings.domStorageEnabled = false
+                                // JS + DOM storage on: OAuth popups commonly
+                                // open about:blank, write/redirect via script,
+                                // and need storage to complete the flow. The
+                                // popup stays bound to the originating profile
+                                // (private popups stay private).
+                                popup.settings.javaScriptEnabled = true
+                                popup.settings.domStorageEnabled = true
                                 popup.settings.allowFileAccess = false
                                 popup.settings.allowContentAccess = false
+                                popup.settings.setSupportMultipleWindows(false)
                                 view?.settings?.userAgentString?.let { popup.settings.userAgentString = it }
                                 var opened = false
+                                val popupHandler = Handler(Looper.getMainLooper())
 
-                                fun routePopupUrl(url: String) {
-                                    if (opened || url.isBlank() || url == "about:blank") return
-                                    if (!url.startsWith("http://", ignoreCase = true) &&
-                                        !url.startsWith("https://", ignoreCase = true)
-                                    ) return
-                                    opened = true
-                                    viewModel.openLinkInNewTab(url, openInBackground = false, isPrivate = isPrivate)
+                                fun destroyPopup() {
+                                    popupHandler.removeCallbacksAndMessages(popup)
                                     try {
                                         popup.stopLoading()
                                         popup.destroy()
                                     } catch (_: Throwable) { }
+                                }
+
+                                fun routePopupUrl(url: String) {
+                                    if (opened || url.isBlank()) return
+                                    // about:blank is the OAuth staging page:
+                                    // keep the popup alive until script
+                                    // navigates it to the real URL.
+                                    if (url == "about:blank") return
+                                    if (url.startsWith("http://", ignoreCase = true) ||
+                                        url.startsWith("https://", ignoreCase = true)
+                                    ) {
+                                        opened = true
+                                        // NOTE: window.opener/postMessage to the
+                                        // popup page is not preserved once routed
+                                        // to a real tab (the tab is a different
+                                        // WebView). Flows that only need the
+                                        // redirect + cookies work; opener-polling
+                                        // flows are a known limitation.
+                                        viewModel.openLinkInNewTab(url, openInBackground = false, isPrivate = isPrivate)
+                                        destroyPopup()
+                                        return
+                                    }
+                                    if (url.startsWith("javascript:", ignoreCase = true) ||
+                                        url.startsWith("data:", ignoreCase = true) ||
+                                        url.startsWith("blob:", ignoreCase = true)
+                                    ) {
+                                        return
+                                    }
+                                    // External schemes (tel:, mailto:, intent:)
+                                    opened = true
+                                    try {
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW, Uri.parse(url)
+                                        ).apply {
+                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Throwable) { }
+                                    destroyPopup()
+                                }
+
+                                popup.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
+                                    viewModel.handleDownloadRequest(
+                                        url = url,
+                                        userAgent = userAgent,
+                                        contentDisposition = contentDisposition,
+                                        mimetype = mimetype,
+                                        contentLength = contentLength,
+                                        originatingTabId = tabId,
+                                        originatingProfileId = effectiveProfileId,
+                                        isPrivateOrigin = isPrivate
+                                    )
                                 }
 
                                 popup.webViewClient = object : WebViewClient() {
@@ -1540,6 +2138,20 @@ fun WebViewContainer(
                                         return true
                                     }
                                 }
+                                popup.webChromeClient = object : WebChromeClient() {
+                                    override fun onCloseWindow(window: WebView?) {
+                                        destroyPopup()
+                                    }
+                                }
+                                // A popup that never navigates (abandoned
+                                // about:blank) is reaped instead of leaking.
+                                popupHandler.postAtTime(
+                                    {
+                                        if (!opened) destroyPopup()
+                                    },
+                                    popup,
+                                    android.os.SystemClock.uptimeMillis() + 60_000
+                                )
                                 transport.webView = popup
                                 resultMsg.sendToTarget()
                                 return true
@@ -1553,6 +2165,9 @@ fun WebViewContainer(
                                     icon = icon,
                                     isPrivate = isPrivate
                                 )
+                                // Persist faviconUrl on the tab row so the tab
+                                // manager can show it after restart.
+                                viewModel.onFaviconLoaded(tabId, view?.url)
                             }
 
                             override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
@@ -1726,7 +2341,7 @@ fun WebViewContainer(
 
                             override fun onReceivedTitle(view: WebView?, title: String?) {
                                 super.onReceivedTitle(view, title)
-                                title?.let { viewModel.onTitleChanged(tabId, it) }
+                                title?.let { viewModel.onTitleChanged(tabId, it, view?.url) }
                             }
 
                             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -1764,19 +2379,30 @@ fun WebViewContainer(
                             webRtcProtectionEnabled = effectiveWebRtcProtection,
                             isPrivate = isPrivate,
                             userScript = combinedUserScript,
+<<<<<<< HEAD
                             isDesktopMode = isDesktopMode
+=======
+                            isDesktopMode = isDesktopMode,
+                            whitelistedDomains = whitelistedDomains
+>>>>>>> feat/userscripts
                         )
 
                         webViewRef = this
                         MediaSessionManager.registerWebView(tabId, this)
                         if (initialUrl.isNotBlank() && initialUrl != "about:blank") {
-                            if (sendPrivacySignals &&
-                                (initialUrl.startsWith("http://", ignoreCase = true) ||
-                                    initialUrl.startsWith("https://", ignoreCase = true))
-                            ) {
-                                loadUrl(initialUrl, mapOf("Sec-GPC" to "1", "DNT" to "1"))
+                            // Tab-restore load is sanitized like any other
+                            // navigation (tracking params persisted by an
+                            // older session must not be re-sent).
+                            val cleanInitialUrl = UrlSanitizer.sanitize(
+                                initialUrl, currentStripTrackingParams
+                            )
+                            val headers = privacySignalHeaders(
+                                sendPrivacySignals, cleanInitialUrl
+                            )
+                            if (headers.isNotEmpty()) {
+                                loadUrl(cleanInitialUrl, headers)
                             } else {
-                                loadUrl(initialUrl)
+                                loadUrl(cleanInitialUrl)
                             }
                         }
                     }
@@ -1806,7 +2432,20 @@ fun WebViewContainer(
                         webView.settings.userAgentString != desiredUserAgent
                     ) {
                         webView.settings.userAgentString = desiredUserAgent
+<<<<<<< HEAD
                         applyUserAgentMetadata(webView.settings, isDesktopMode, defaultUserAgent)
+=======
+                        applyUserAgentMetadata(
+                            webView.settings,
+                            identityFor(
+                                isDesktopMode,
+                                activePreset,
+                                effectiveCustomUserAgent,
+                                defaultUserAgent
+                            ),
+                            defaultUserAgent
+                        )
+>>>>>>> feat/userscripts
                     }
 
                     // Keep web rendering synchronized with the active browser theme.

@@ -77,9 +77,17 @@ data class DownloadItem(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "site_adblock_exceptions")
+/**
+ * Ad-block exception for one site, scoped to a single profile (schema v8).
+ * An exception created in one profile must never whitelist the site in
+ * another profile (or in a private session, which uses its own profile id
+ * and has its rows deleted when the session ends).
+ */
+@Entity(tableName = "site_adblock_exceptions", primaryKeys = ["profileId", "domain"])
 data class SiteException(
-    @PrimaryKey val domain: String,
+    @ColumnInfo(defaultValue = "'default_personal'")
+    val profileId: String = "default_personal",
+    val domain: String,
     val isAdBlockDisabled: Boolean = true,
     val addedAt: Long = System.currentTimeMillis()
 )

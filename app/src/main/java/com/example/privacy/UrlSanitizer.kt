@@ -115,8 +115,9 @@ object UrlSanitizer {
         )
     )
 
-    // Parameters indicating a cryptographically signed URL (S3, GCS, Azure SAS, OAuth/SAML).
-    // Never touch URLs carrying signatures because altering even one query param invalidates the signature.
+    // Signature parameters of signed URLs (S3, GCS, Azure SAS, OAuth/SAML).
+    // These are always preserved; other parameters are still filtered for
+    // known tracking names (see sanitizeDetailed).
     private val SIGNED_URL_GUARD_PARAMS = hashSetOf(
         "x-amz-signature",
         "x-amz-credential",
@@ -154,49 +155,52 @@ object UrlSanitizer {
             return SanitizeResult(rawUrl, 0)
         }
 
-        val qIndex = trimmed.indexOf('?')
-        if (qIndex < 0) return SanitizeResult(rawUrl, 0)
-
         return try {
-            val hashIndex = trimmed.indexOf('#', startIndex = qIndex + 1)
-            val basePart = trimmed.substring(0, qIndex)
-            val queryPart = if (hashIndex >= 0) {
-                trimmed.substring(qIndex + 1, hashIndex)
-            } else {
-                trimmed.substring(qIndex + 1)
-            }
-            val fragmentPart = if (hashIndex >= 0) trimmed.substring(hashIndex) else ""
+            val hashIndex = trimmed.indexOf('#')
+            val beforeFragment = if (hashIndex >= 0) trimmed.substring(0, hashIndex) else trimmed
+            val fragment = if (hashIndex >= 0) trimmed.substring(hashIndex + 1) else null
 
-            if (queryPart.isEmpty()) return SanitizeResult(rawUrl, 0)
+            val qIndex = beforeFragment.indexOf('?')
+            val basePart = if (qIndex >= 0) beforeFragment.substring(0, qIndex) else beforeFragment
+            val queryPart = if (qIndex >= 0) beforeFragment.substring(qIndex + 1) else ""
 
             val host = extractHost(basePart)
-            val rawPairs = queryPart.split('&')
-
-            // Check if URL is signed (e.g. AWS S3 presigned download, OAuth callback) — leave untouched
-            for (pair in rawPairs) {
-                if (pair.isEmpty()) continue
-                val eqIdx = pair.indexOf('=')
-                val rawKey = if (eqIdx >= 0) pair.substring(0, eqIdx) else pair
-                val decodedKey = decodeComponentSafe(rawKey).lowercase()
-                if (SIGNED_URL_GUARD_PARAMS.contains(decodedKey)) {
-                    return SanitizeResult(rawUrl, 0)
-                }
-            }
-
             val domainSpecific = resolveDomainSpecificParams(host)
-            val keptPairs = ArrayList<String>(rawPairs.size)
+
+            // Signed URLs (S3/GCS presigned, OAuth/SAML): signature-related
+            // parameters are preserved because they are never in the tracking
+            // sets, but known tracking parameters are still stripped — a
+            // utm_*/fbclid appended by a sharer must not ride along just
+            // because the URL also carries a signature.
             var removed = 0
+            val keptQuery = filterPairs(queryPart, domainSpecific) { removed += it }
 
-            for (pair in rawPairs) {
-                if (pair.isEmpty()) continue
-                val eqIdx = pair.indexOf('=')
-                val rawKey = if (eqIdx >= 0) pair.substring(0, eqIdx) else pair
-                val decodedKey = decodeComponentSafe(rawKey).lowercase()
-
-                if (shouldStripParam(decodedKey, domainSpecific)) {
-                    removed++
-                } else {
-                    keptPairs.add(pair)
+            // Fragment parameters: SPA routes and share links hide tracking
+            // in the fragment (#/route?utm_source=x&id=1, #utm_source=x).
+            // Only the query-like portion is filtered; plain anchors
+            // (#section-2) are untouched.
+            var newFragment = fragment
+            if (fragment != null) {
+                val fragQ = fragment.indexOf('?')
+                when {
+                    fragQ >= 0 -> {
+                        val anchor = fragment.substring(0, fragQ)
+                        val fragQuery = fragment.substring(fragQ + 1)
+                        var fragRemoved = 0
+                        val kept = filterPairs(fragQuery, domainSpecific) { fragRemoved += it }
+                        if (fragRemoved > 0) {
+                            removed += fragRemoved
+                            newFragment = if (kept.isEmpty()) anchor else "$anchor?$kept"
+                        }
+                    }
+                    fragment.contains('=') -> {
+                        var fragRemoved = 0
+                        val kept = filterPairs(fragment, domainSpecific) { fragRemoved += it }
+                        if (fragRemoved > 0) {
+                            removed += fragRemoved
+                            newFragment = kept.ifEmpty { null }
+                        }
+                    }
                 }
             }
 
@@ -206,17 +210,46 @@ object UrlSanitizer {
                 sessionStrippedCount.addAndGet(removed)
                 val rebuilt = buildString(trimmed.length) {
                     append(basePart)
-                    if (keptPairs.isNotEmpty()) {
-                        append('?')
-                        keptPairs.joinTo(this, "&")
+                    if (keptQuery.isNotEmpty()) {
+                        append('?').append(keptQuery)
                     }
-                    append(fragmentPart)
+                    if (!newFragment.isNullOrEmpty()) {
+                        append('#').append(newFragment)
+                    }
                 }
                 SanitizeResult(rebuilt, removed)
             }
         } catch (_: Throwable) {
             SanitizeResult(rawUrl, 0)
         }
+    }
+
+    /** Filters tracking pairs out of a `k=v&k2=v2` string, reporting removals. */
+    private fun filterPairs(
+        pairsPart: String,
+        domainSpecific: Set<String>,
+        onRemoved: (Int) -> Unit
+    ): String {
+        if (pairsPart.isEmpty()) return pairsPart
+        val kept = ArrayList<String>()
+        var removed = 0
+        for (pair in pairsPart.split('&')) {
+            if (pair.isEmpty()) continue
+            val eqIdx = pair.indexOf('=')
+            val rawKey = if (eqIdx >= 0) pair.substring(0, eqIdx) else pair
+            val decodedKey = decodeComponentSafe(rawKey).lowercase()
+            // Signature parameters are never stripped, even if a domain rule
+            // would otherwise match a short name.
+            if (decodedKey in SIGNED_URL_GUARD_PARAMS) {
+                kept.add(pair)
+            } else if (shouldStripParam(decodedKey, domainSpecific)) {
+                removed++
+            } else {
+                kept.add(pair)
+            }
+        }
+        onRemoved(removed)
+        return kept.joinToString("&")
     }
 
     private fun shouldStripParam(lowerKey: String, domainParams: Set<String>): Boolean {

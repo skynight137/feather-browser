@@ -20,61 +20,14 @@ class DefaultIpLocationProvider : IpLocationProvider {
         return withContext(Dispatchers.IO) {
             if (ProfileProxyManager.getActiveJavaNetProxy() == null) return@withContext null
 
-            // First attempt: ip-api.com (most granular ISP/campus city database, accurately identifies Mymensingh for BAU)
-            val ipApiResult = fetchFromIpApiCom()
-            if (ipApiResult != null) return@withContext ipApiResult
-
-            // Second attempt: ipwho.is (fast, HTTPS fallback with coordinate refinement)
+            // HTTPS only: no cleartext IP-location endpoint is used, so the
+            // user's IP-derived location is never sent over plain HTTP.
+            // First attempt: ipwho.is (fast, HTTPS with coordinate refinement)
             val ipWhoResult = fetchFromIpWhoIs()
             if (ipWhoResult != null) return@withContext ipWhoResult
 
-            // Third attempt: get.geojs.io (unlimited, fast, HTTPS fallback with coordinate refinement)
+            // Second attempt: get.geojs.io (unlimited, fast, HTTPS fallback with coordinate refinement)
             fetchFromGeoJs()
-        }
-    }
-
-    private fun fetchFromIpApiCom(): IpLocation? {
-        var connection: HttpURLConnection? = null
-        return try {
-            val url = URL("http://ip-api.com/json/?fields=status,message,country,countryCode,region,regionName,city,district,zip,lat,lon,timezone,isp,org,as,query")
-            connection = (openProxiedConnection(url) ?: return null).apply {
-                requestMethod = "GET"
-                connectTimeout = 3500
-                readTimeout = 3500
-                setRequestProperty("User-Agent", "FeatherBrowser/1.0 (Android; Mobile)")
-                setRequestProperty("Accept", "application/json")
-            }
-
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val json = JSONObject(response)
-                if (json.optString("status") == "success") {
-                    var city = json.optString("city", "").ifBlank { json.optString("district", "Local Area") }
-                    val region = json.optString("regionName", "")
-                    val country = json.optString("country", "")
-                    val lat = json.optDouble("lat", 0.0)
-                    val lon = json.optDouble("lon", 0.0)
-
-                    // Refine city with reverse geocoding if available to ensure exact district/city accuracy
-                    city = refineLocationCity(lat, lon, city)
-
-                    return IpLocation(
-                        city = city.ifBlank { "Local Area" },
-                        region = region.ifBlank { null },
-                        country = country,
-                        latitude = lat,
-                        longitude = lon,
-                        timestamp = System.currentTimeMillis()
-                    )
-                }
-            }
-            null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        } finally {
-            connection?.disconnect()
         }
     }
 
