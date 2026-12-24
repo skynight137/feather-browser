@@ -243,6 +243,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val isFindInPageActive: StateFlow<Boolean> = _isFindInPageActive.asStateFlow()
     private val _findQuery = MutableStateFlow("")
     val findQuery: StateFlow<String> = _findQuery.asStateFlow()
+    // Match counts per tab, so a background tab's find listener can never
+    // overwrite the counts shown for the active tab.
+    private val findResultsByTab = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
 
     // Settings Preferences
     val preferences = BrowserPreferences(application)
@@ -286,13 +289,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _readerArticle = MutableStateFlow<ReaderArticle?>(null)
     val readerArticle: StateFlow<ReaderArticle?> = _readerArticle.asStateFlow()
 
-    private val _readerTheme = MutableStateFlow(ReaderTheme.SEPIA)
+    private val _readerTheme = MutableStateFlow(preferences.getReaderTheme())
     val readerTheme: StateFlow<ReaderTheme> = _readerTheme.asStateFlow()
 
-    private val _readerFontSize = MutableStateFlow(18)
+    private val _readerFontSize = MutableStateFlow(preferences.getReaderFontSize())
     val readerFontSize: StateFlow<Int> = _readerFontSize.asStateFlow()
 
-    private val _readerIsSerif = MutableStateFlow(true)
+    private val _readerIsSerif = MutableStateFlow(preferences.isReaderSerif())
     val readerIsSerif: StateFlow<Boolean> = _readerIsSerif.asStateFlow()
 
     fun setToolbarPosition(position: ToolbarPosition) {
@@ -300,9 +303,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         preferences.setToolbarPosition(position)
     }
 
-    fun setReaderTheme(theme: ReaderTheme) { _readerTheme.value = theme }
-    fun setReaderFontSize(size: Int) { _readerFontSize.value = size.coerceIn(12, 28) }
-    fun setReaderIsSerif(isSerif: Boolean) { _readerIsSerif.value = isSerif }
+    fun setReaderTheme(theme: ReaderTheme) {
+        _readerTheme.value = theme
+        preferences.setReaderTheme(theme)
+    }
+    fun setReaderFontSize(size: Int) {
+        val clamped = size.coerceIn(12, 28)
+        _readerFontSize.value = clamped
+        preferences.setReaderFontSize(clamped)
+    }
+    fun setReaderIsSerif(isSerif: Boolean) {
+        _readerIsSerif.value = isSerif
+        preferences.setReaderSerif(isSerif)
+    }
     fun setReaderArticle(article: ReaderArticle?) { _readerArticle.value = article }
 
     fun openReaderMode() {
@@ -824,6 +837,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             isPrivate = tab.isPrivate,
             isDesktopMode = tab.isDesktopMode
         )
+        if (_isFindInPageActive.value && _findQuery.value.isNotBlank()) {
+            // Counts belong to the previous tab until this tab reports its
+            // own; clear them and re-run the search on the newly active tab.
+            _activeTabState.update { it?.copy(searchMatchCurrent = 0, searchMatchCount = 0) }
+            val query = _findQuery.value
+            viewModelScope.launch {
+                _webViewActionEvent.emit(WebViewAction.FindAllAsync(query, targetTabId = tab.id))
+            }
+        }
         if (autoDismiss) dismissSheet()
     }
 
@@ -968,6 +990,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             httpsFallbackUrls.remove(tabId)
             failedMainFrameUrls.remove(tabId)
             ContentBlocker.resetTabBlockCount(tabId)
+            findResultsByTab.remove(tabId)
             try {
                 if (com.example.media.MediaSessionManager.activeMediaTabId.value == tabId) {
                     com.example.media.MediaSessionManager.onMediaEnded(context, tabId)
@@ -1207,12 +1230,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { _webViewActionEvent.emit(WebViewAction.FindNext(forward, targetTabId = tabId)) }
     }
 
-    fun onFindMatchResult(activeMatchOrdinal: Int, numberOfMatches: Int) {
+    fun onFindMatchResult(tabId: String, activeMatchOrdinal: Int, numberOfMatches: Int) {
+        val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+        findResultsByTab[tabId] = current to numberOfMatches
+        if (tabId != _activeTabId.value) return
         _activeTabState.update {
-            it?.copy(
-                searchMatchCurrent = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0,
-                searchMatchCount = numberOfMatches
-            )
+            it?.copy(searchMatchCurrent = current, searchMatchCount = numberOfMatches)
         }
     }
 

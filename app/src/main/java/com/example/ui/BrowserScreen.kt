@@ -401,7 +401,7 @@ fun BrowserScreen(
             val areBarsVisible = isBarsVisible || isHome || isFindInPageActive || isAddressBarEditing
 
             val effectiveTopPadding = when {
-                isFindInPageActive -> statusBarTopDp + 56.dp
+                isFindInPageActive -> statusBarTopDp + 72.dp
                 toolbarPosition == ToolbarPosition.TOP -> if (areBarsVisible) statusBarTopDp + 56.dp else statusBarTopDp
                 else -> statusBarTopDp
             }

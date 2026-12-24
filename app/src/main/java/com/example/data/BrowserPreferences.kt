@@ -6,6 +6,7 @@ import com.example.browser.AppThemeMode
 import com.example.browser.DownloadProvider
 import com.example.browser.HttpsMode
 import com.example.browser.NewTabStyle
+import com.example.browser.ReaderTheme
 import com.example.browser.SearchEngine
 
 class BrowserPreferences(context: Context) {
@@ -33,6 +34,9 @@ class BrowserPreferences(context: Context) {
         private const val KEY_SEND_PRIVACY_SIGNALS = "pref_send_privacy_signals"
         private const val KEY_HIDE_COOKIE_BANNERS = "pref_hide_cookie_banners"
         private const val KEY_DEFAULT_TEXT_ZOOM = "pref_default_text_zoom"
+        private const val KEY_READER_THEME = "pref_reader_theme"
+        private const val KEY_READER_FONT_SIZE = "pref_reader_font_size"
+        private const val KEY_READER_IS_SERIF = "pref_reader_is_serif"
     }
 
     fun getTotalBlockedCount(): Long {
@@ -234,5 +238,30 @@ class BrowserPreferences(context: Context) {
 
     fun setDefaultTextZoom(zoomPercent: Int) {
         prefs.edit().putInt(KEY_DEFAULT_TEXT_ZOOM, zoomPercent.coerceIn(50, 200)).apply()
+    }
+
+    fun getReaderTheme(): ReaderTheme {
+        val name = prefs.getString(KEY_READER_THEME, ReaderTheme.SEPIA.name)
+        return try {
+            ReaderTheme.valueOf(name ?: ReaderTheme.SEPIA.name)
+        } catch (e: Exception) {
+            ReaderTheme.SEPIA
+        }
+    }
+
+    fun setReaderTheme(theme: ReaderTheme) {
+        prefs.edit().putString(KEY_READER_THEME, theme.name).apply()
+    }
+
+    fun getReaderFontSize(): Int = prefs.getInt(KEY_READER_FONT_SIZE, 18).coerceIn(12, 28)
+
+    fun setReaderFontSize(size: Int) {
+        prefs.edit().putInt(KEY_READER_FONT_SIZE, size.coerceIn(12, 28)).apply()
+    }
+
+    fun isReaderSerif(): Boolean = prefs.getBoolean(KEY_READER_IS_SERIF, true)
+
+    fun setReaderSerif(isSerif: Boolean) {
+        prefs.edit().putBoolean(KEY_READER_IS_SERIF, isSerif).apply()
     }
 }

@@ -6,6 +6,7 @@ import android.view.ContextThemeWrapper
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -610,6 +611,7 @@ fun WebViewContainer(
     }
 
     val activeSearchEngine = viewModel.searchEngine.collectAsState().value
+    val currentSearchEngine by rememberUpdatedState(activeSearchEngine)
     val currentHttpsMode by rememberUpdatedState(httpsMode)
     // WebViewClient instances outlive recomposition. Always read the latest values instead
     // of the ones captured when the WebView was first constructed.
@@ -730,15 +732,20 @@ fun WebViewContainer(
                             try {
                                 var title = document.querySelector('h1')?.innerText || document.title || '';
                                 var byline = document.querySelector('.byline, .author, [rel="author"], [itemprop="author"]')?.innerText || '';
-                                var article = document.querySelector('article, main, [role="main"], .post-content, .article-body, .entry-content');
-                                var text = '';
-                                if (article) {
-                                    text = article.innerText;
-                                } else {
-                                    var paragraphs = Array.from(document.querySelectorAll('p'))
-                                        .map(function(p) { return p.innerText.trim(); })
-                                        .filter(function(t) { return t.length > 25; });
-                                    text = paragraphs.join('\n\n');
+                                var candidates = Array.from(document.querySelectorAll('article, main, [role="main"], .post-content, .article-body, .entry-content'));
+                                var article = null;
+                                var bestLen = 0;
+                                candidates.forEach(function(c) {
+                                    var len = (c.innerText || '').trim().length;
+                                    if (len > bestLen) { bestLen = len; article = c; }
+                                });
+                                var paragraphs = Array.from(document.querySelectorAll('p'))
+                                    .map(function(p) { return p.innerText.trim(); })
+                                    .filter(function(t) { return t.length > 25; });
+                                var paragraphText = paragraphs.join('\n\n');
+                                var text = article ? article.innerText : '';
+                                if (paragraphText.length > text.trim().length) {
+                                    text = paragraphText;
                                 }
                                 if (!text || text.length < 50) {
                                     text = document.body ? document.body.innerText : '';
@@ -918,6 +925,51 @@ fun WebViewContainer(
                     if (this is PersistentWebView) {
                         this.allowBackgroundPlayback = false
                         webViewClient = object : WebViewClient() {
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                val activity = ctx.findActivity()
+                                val failingUrl = error?.url ?: view?.url ?: ""
+                                if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                                    handler?.cancel()
+                                    return
+                                }
+                                val host = try { Uri.parse(failingUrl).host ?: failingUrl } catch (e: Exception) { failingUrl }
+                                val reason = when (error?.primaryError) {
+                                    SslError.SSL_EXPIRED -> "The certificate has expired."
+                                    SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
+                                    SslError.SSL_NOTYETVALID -> "The certificate is not yet valid."
+                                    SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted."
+                                    SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
+                                    SslError.SSL_INVALID -> "The certificate is invalid."
+                                    else -> "The certificate could not be verified."
+                                }
+                                try {
+                                    android.app.AlertDialog.Builder(activity)
+                                        .setTitle("Secure Connection Failed")
+                                        .setMessage("$reason\n\n$host\n\nProceeding may expose your data to interception.")
+                                        .setPositiveButton("Proceed") { _, _ -> handler?.proceed() }
+                                        .setNegativeButton("Cancel") { _, _ ->
+                                            handler?.cancel()
+                                            val customHtml = ErrorPageHtml.buildErrorPage(
+                                                failingUrl = failingUrl,
+                                                errorCode = -11,
+                                                description = "ERR_SSL_PROTOCOL_ERROR",
+                                                isDarkTheme = effectiveDark,
+                                                searchQueryUrl = currentSearchEngine.searchUrl
+                                            )
+                                            view?.loadDataWithBaseURL(failingUrl, customHtml, "text/html", "UTF-8", null)
+                                            viewModel.onPageLoadError(tabId, failingUrl)
+                                        }
+                                        .setOnCancelListener { handler?.cancel() }
+                                        .show()
+                                } catch (e: Throwable) {
+                                    handler?.cancel()
+                                }
+                            }
+
                             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
                         }
                         webChromeClient = WebChromeClient()
@@ -1106,7 +1158,7 @@ fun WebViewContainer(
 
                         // Find in page listener: update match index and count on every search & navigation step
                         setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                            viewModel.onFindMatchResult(activeMatchOrdinal, numberOfMatches)
+                            viewModel.onFindMatchResult(tabId, activeMatchOrdinal, numberOfMatches)
                         }
 
                         // Download Listener
@@ -1332,7 +1384,7 @@ fun WebViewContainer(
                                         errorCode = errCode,
                                         description = description,
                                         isDarkTheme = effectiveDark,
-                                        searchQueryUrl = activeSearchEngine.searchUrl
+                                        searchQueryUrl = currentSearchEngine.searchUrl
                                     )
 
                                     view?.loadDataWithBaseURL(
@@ -1410,6 +1462,10 @@ fun WebViewContainer(
                             }
 
                             private fun handleUrlOverride(view: WebView?, url: String): Boolean {
+                                if (url.startsWith("feather://home", ignoreCase = true)) {
+                                    viewModel.goHome()
+                                    return true
+                                }
                                 val sanitizedUrl = UrlSanitizer.sanitize(url, currentStripTrackingParams)
                                 // Route HTTP links through the ViewModel so Prefer HTTPS can
                                 // retry the original address when the upgrade is unavailable.

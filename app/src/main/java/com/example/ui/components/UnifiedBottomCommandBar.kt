@@ -106,7 +106,7 @@ fun UnifiedBottomCommandBar(
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
-    var inputText by remember(activeTab?.url) { mutableStateOf(TextFieldValue(activeTab?.url ?: "")) }
+    var inputText by remember(activeTab?.id) { mutableStateOf(TextFieldValue(activeTab?.url ?: "")) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingSuggestions by remember { mutableStateOf(false) }
     var clipboardCandidate by remember { mutableStateOf<String?>(null) }
@@ -159,6 +159,14 @@ fun UnifiedBottomCommandBar(
         onEditingChanged?.invoke(false)
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
+    }
+
+    // Sync from the page URL only while not editing, so SPA/redirect URL
+    // changes never wipe a query the user is typing.
+    LaunchedEffect(activeTab?.url) {
+        if (!isEditing) {
+            inputText = TextFieldValue(activeTab?.url ?: "")
+        }
     }
 
     // Real-time search suggestions: Fetch query predictions from the selected search engine
