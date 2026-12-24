@@ -110,9 +110,6 @@ interface ShortcutDao {
     @Query("SELECT * FROM custom_shortcuts WHERE profileId = :profileId ORDER BY position ASC, createdAt ASC")
     fun getShortcutsForProfile(profileId: String): Flow<List<CustomShortcut>>
 
-    @Query("SELECT * FROM custom_shortcuts WHERE id = :id LIMIT 1")
-    suspend fun getShortcutById(id: String): CustomShortcut?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertShortcut(shortcut: CustomShortcut)
 

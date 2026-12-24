@@ -956,6 +956,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
      * Enters private mode, first force-completing any pending clear from a
      * previous session so old cookies/storage cannot bleed into the new
      * session and the new session cannot be wiped by the old clear.

@@ -234,6 +234,8 @@ class BrowserPreferences(context: Context) {
 
     fun setLastProfileId(profileId: String) {
         prefs.edit().putString(KEY_LAST_PROFILE_ID, profileId).apply()
+    }
+
     fun getReaderTheme(): ReaderTheme {
         val name = prefs.getString(KEY_READER_THEME, ReaderTheme.SEPIA.name)
         return try {

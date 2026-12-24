@@ -583,8 +583,8 @@ object UrlUtils {
         if (isLocalOrLanHost(host)) return url
         return when (mode) {
             HttpsMode.NORMAL -> url
-            HttpsMode.PREFER_HTTPS -> if (isLocalHost) url else "https://" + url.substringAfter("://")
-            HttpsMode.HTTPS_ONLY -> if (isLocalHost) url else null
+            HttpsMode.PREFER_HTTPS -> "https://" + url.substringAfter("://")
+            HttpsMode.HTTPS_ONLY -> null
         }
     }
 }
