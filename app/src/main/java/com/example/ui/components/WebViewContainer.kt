@@ -6,6 +6,7 @@ import android.view.ContextThemeWrapper
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -784,6 +785,7 @@ fun WebViewContainer(
     }
 
     val activeSearchEngine = viewModel.searchEngine.collectAsState().value
+    val currentSearchEngine by rememberUpdatedState(activeSearchEngine)
     val currentHttpsMode by rememberUpdatedState(httpsMode)
     // WebViewClient instances outlive recomposition. Always read the latest values instead
     // of the ones captured when the WebView was first constructed.
@@ -924,15 +926,20 @@ fun WebViewContainer(
                             try {
                                 var title = document.querySelector('h1')?.innerText || document.title || '';
                                 var byline = document.querySelector('.byline, .author, [rel="author"], [itemprop="author"]')?.innerText || '';
-                                var article = document.querySelector('article, main, [role="main"], .post-content, .article-body, .entry-content');
-                                var text = '';
-                                if (article) {
-                                    text = article.innerText;
-                                } else {
-                                    var paragraphs = Array.from(document.querySelectorAll('p'))
-                                        .map(function(p) { return p.innerText.trim(); })
-                                        .filter(function(t) { return t.length > 25; });
-                                    text = paragraphs.join('\n\n');
+                                var candidates = Array.from(document.querySelectorAll('article, main, [role="main"], .post-content, .article-body, .entry-content'));
+                                var article = null;
+                                var bestLen = 0;
+                                candidates.forEach(function(c) {
+                                    var len = (c.innerText || '').trim().length;
+                                    if (len > bestLen) { bestLen = len; article = c; }
+                                });
+                                var paragraphs = Array.from(document.querySelectorAll('p'))
+                                    .map(function(p) { return p.innerText.trim(); })
+                                    .filter(function(t) { return t.length > 25; });
+                                var paragraphText = paragraphs.join('\n\n');
+                                var text = article ? article.innerText : '';
+                                if (paragraphText.length > text.trim().length) {
+                                    text = paragraphText;
                                 }
                                 if (!text || text.length < 50) {
                                     text = document.body ? document.body.innerText : '';
@@ -1063,6 +1070,14 @@ fun WebViewContainer(
             }
             if (hideCookieBanners) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(), null)
+            } else {
+                // Immediate teardown: drop the hide-CSS and re-arm guard so
+                // banners return without waiting for a reload.
+                webView.evaluateJavascript(
+                    "(function(){try{var s=document.getElementById('__feather_cookie_css');" +
+                        "if(s)s.remove();window.__feather_cookie_guard_active=false;}catch(e){}})()",
+                    null
+                )
             }
             if (isMediaSite(currentUrl)) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateMediaSessionScript(), null)
@@ -1115,6 +1130,51 @@ fun WebViewContainer(
                     if (this is PersistentWebView) {
                         this.allowBackgroundPlayback = false
                         webViewClient = object : WebViewClient() {
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                val activity = ctx.findActivity()
+                                val failingUrl = error?.url ?: view?.url ?: ""
+                                if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                                    handler?.cancel()
+                                    return
+                                }
+                                val host = try { Uri.parse(failingUrl).host ?: failingUrl } catch (e: Exception) { failingUrl }
+                                val reason = when (error?.primaryError) {
+                                    SslError.SSL_EXPIRED -> "The certificate has expired."
+                                    SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
+                                    SslError.SSL_NOTYETVALID -> "The certificate is not yet valid."
+                                    SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted."
+                                    SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
+                                    SslError.SSL_INVALID -> "The certificate is invalid."
+                                    else -> "The certificate could not be verified."
+                                }
+                                try {
+                                    android.app.AlertDialog.Builder(activity)
+                                        .setTitle("Secure Connection Failed")
+                                        .setMessage("$reason\n\n$host\n\nProceeding may expose your data to interception.")
+                                        .setPositiveButton("Proceed") { _, _ -> handler?.proceed() }
+                                        .setNegativeButton("Cancel") { _, _ ->
+                                            handler?.cancel()
+                                            val customHtml = ErrorPageHtml.buildErrorPage(
+                                                failingUrl = failingUrl,
+                                                errorCode = -11,
+                                                description = "ERR_SSL_PROTOCOL_ERROR",
+                                                isDarkTheme = effectiveDark,
+                                                searchQueryUrl = currentSearchEngine.searchUrl
+                                            )
+                                            view?.loadDataWithBaseURL(failingUrl, customHtml, "text/html", "UTF-8", null)
+                                            viewModel.onPageLoadError(tabId, failingUrl)
+                                        }
+                                        .setOnCancelListener { handler?.cancel() }
+                                        .show()
+                                } catch (e: Throwable) {
+                                    handler?.cancel()
+                                }
+                            }
+
                             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
                         }
                         webChromeClient = WebChromeClient()
@@ -1246,6 +1306,36 @@ fun WebViewContainer(
                                     requestFocusNodeHref(msg)
                                     true
                                 }
+                                WebView.HitTestResult.PHONE_TYPE,
+                                WebView.HitTestResult.EMAIL_TYPE,
+                                WebView.HitTestResult.GEO_TYPE -> {
+                                    if (extra.isNullOrBlank()) {
+                                        false
+                                    } else {
+                                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        val menuType = when (type) {
+                                            WebView.HitTestResult.PHONE_TYPE -> ContextMenuType.PHONE
+                                            WebView.HitTestResult.EMAIL_TYPE -> ContextMenuType.EMAIL
+                                            else -> ContextMenuType.GEO
+                                        }
+                                        val targetUrl = when (menuType) {
+                                            ContextMenuType.PHONE ->
+                                                if (extra.startsWith("tel:", ignoreCase = true)) extra else "tel:$extra"
+                                            ContextMenuType.EMAIL ->
+                                                if (extra.startsWith("mailto:", ignoreCase = true)) extra else "mailto:$extra"
+                                            else ->
+                                                if (extra.startsWith("geo:", ignoreCase = true)) extra else "geo:0,0?q=${Uri.encode(extra)}"
+                                        }
+                                        viewModel.showContextMenu(
+                                            ContextMenuData(
+                                                url = targetUrl,
+                                                title = extra,
+                                                type = menuType
+                                            )
+                                        )
+                                        true
+                                    }
+                                }
                                 else -> false
                             }
                         }
@@ -1325,7 +1415,7 @@ fun WebViewContainer(
 
                         // Find in page listener: update match index and count on every search & navigation step
                         setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                            viewModel.onFindMatchResult(activeMatchOrdinal, numberOfMatches)
+                            viewModel.onFindMatchResult(tabId, activeMatchOrdinal, numberOfMatches)
                         }
 
                         // Download Listener
@@ -1487,6 +1577,31 @@ fun WebViewContainer(
                                     view?.title?.let { pageTitle ->
                                         viewModel.onTitleChanged(tabId, pageTitle, finishedUrl)
                                     }
+                                url?.let {
+                                    viewModel.onPageFinished(tabId, it)
+                                }
+                                if (!isPrivate && view != null &&
+                                    !com.example.browser.FaviconLoader.hasCached(effectiveProfileId, url)
+                                ) {
+                                    try {
+                                        view.evaluateJavascript(
+                                            "(function(){var l=document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"],link[rel="shortcut icon"]');return l?l.href:'';})()",
+                                            { result ->
+                                                val href = result?.trim()?.trim('"')
+                                                if (!href.isNullOrBlank() && href != "null") {
+                                                    com.example.browser.FaviconLoader.noteDeclaredIcon(
+                                                        profileId = effectiveProfileId,
+                                                        pageUrl = url,
+                                                        iconUrl = href,
+                                                        isPrivate = isPrivate
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    } catch (e: Exception) { }
+                                }
+                                view?.title?.let {
+                                    viewModel.onTitleChanged(tabId, it)
                                 }
                                 viewModel.onNavigationStateChanged(
                                     tabId = tabId,
@@ -1593,7 +1708,7 @@ fun WebViewContainer(
                                         errorCode = errCode,
                                         description = description,
                                         isDarkTheme = effectiveDark,
-                                        searchQueryUrl = activeSearchEngine.searchUrl
+                                        searchQueryUrl = currentSearchEngine.searchUrl
                                     )
 
                                     view?.loadDataWithBaseURL(
@@ -1703,6 +1818,10 @@ fun WebViewContainer(
                                 hasGesture: Boolean = false,
                                 referer: String? = null
                             ): Boolean {
+                                if (url.startsWith("feather://home", ignoreCase = true)) {
+                                    viewModel.goHome()
+                                    return true
+                                }
                                 val sanitizedUrl = UrlSanitizer.sanitize(url, currentStripTrackingParams)
                                 // Route HTTP links through the ViewModel so Prefer HTTPS can
                                 // retry the original address when the upgrade is unavailable.

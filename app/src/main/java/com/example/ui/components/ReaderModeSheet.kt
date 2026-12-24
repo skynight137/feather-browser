@@ -57,6 +57,7 @@ fun ReaderModeSheet(
     var isTtsReady by remember { mutableStateOf(false) }
     var isSpeaking by remember { mutableStateOf(false) }
     var speechRate by remember { mutableStateOf(1.0f) }
+    var currentChunkIndex by remember { mutableStateOf(0) }
 
     val speechChunks = remember(article?.title, article?.contentText) {
         if (article == null) {
@@ -91,6 +92,9 @@ fun ReaderModeSheet(
                     instance?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             isSpeaking = true
+                            utteranceId?.removePrefix("feather_tts_")?.toIntOrNull()?.let {
+                                currentChunkIndex = it
+                            }
                         }
 
                         override fun onDone(utteranceId: String?) {
@@ -101,7 +105,17 @@ fun ReaderModeSheet(
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            isSpeaking = false
+                            // A single chunk error does not end the queue;
+                            // only the final utterance clears speaking state.
+                            if (utteranceId == "feather_tts_last") {
+                                isSpeaking = false
+                            }
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            if (utteranceId == "feather_tts_last") {
+                                isSpeaking = false
+                            }
                         }
                     })
                 }
@@ -121,7 +135,7 @@ fun ReaderModeSheet(
         }
     }
 
-    fun startSpeaking() {
+    fun startSpeaking(fromChunk: Int = 0) {
         val engine = ttsEngine
         if (!isTtsReady || engine == null) {
             Toast.makeText(context, "Text-to-Speech engine is initializing or unavailable", Toast.LENGTH_SHORT).show()
@@ -131,8 +145,11 @@ fun ReaderModeSheet(
         try {
             engine.setSpeechRate(speechRate)
             engine.stop()
-            speechChunks.forEachIndexed { idx, chunk ->
-                val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val startIndex = fromChunk.coerceIn(0, speechChunks.lastIndex)
+            currentChunkIndex = startIndex
+            speechChunks.drop(startIndex).forEachIndexed { offset, chunk ->
+                val idx = startIndex + offset
+                val queueMode = if (offset == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                 val uttId = if (idx == speechChunks.lastIndex) "feather_tts_last" else "feather_tts_$idx"
                 engine.speak(chunk, queueMode, null, uttId)
             }
@@ -228,7 +245,9 @@ fun ReaderModeSheet(
                                             else -> 0.85f
                                         }
                                         speechRate = nextRate
-                                        startSpeaking()
+                                        // Apply immediately from the current
+                                        // chunk instead of restarting at 0.
+                                        startSpeaking(fromChunk = currentChunkIndex)
                                     }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                                     .testTag("reader_tts_speed_chip")

@@ -6,9 +6,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.privacy.ProfileProxyManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -18,26 +18,67 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * - Partitioned by `(profileId, domain)` so cached favicons never cross-pollinate or reveal
  *   visited domains across isolated profiles.
- * - Fetches directly from the origin site (`https://<domain>/favicon.ico`) routed through the
- *   active profile's proxy (`ProfileProxyManager`) — NEVER sending browsing domains to Google S2
- *   or DuckDuckGo third-party favicon servers!
+ * - Fetches directly from the origin site routed through the active profile's proxy
+ *   (`ProfileProxyManager`) — NEVER sending browsing domains to third-party favicon servers.
+ * - Tries the page-declared icon first (when noted), then `/favicon.ico`,
+ *   `/apple-touch-icon.png`, and `/apple-touch-icon-precomposed.png`.
+ * - Failures are cached only for [FAILED_TTL_MS] so a transient error does not
+ *   suppress the icon for the whole process lifetime; concurrent loads for the
+ *   same key share one in-flight fetch; decoding is bounds-sampled.
  * - Suppressed completely in Private Mode (`isPrivate = true`).
  */
 object FaviconLoader {
-    private val memoryCache = ConcurrentHashMap<String, ImageBitmap>()
-    private val failedKeys = ConcurrentHashMap.newKeySet<String>()
+    private const val FAILED_TTL_MS = 10 * 60 * 1000L
+    private const val MAX_ICON_BYTES = 512 * 1024
+    private const val MAX_ICON_DIMENSION = 128
 
-    private fun cacheKey(profileId: String, domain: String): String = "${profileId.ifBlank { "default_personal" }}|$domain"
+    private val memoryCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val failedUntil = ConcurrentHashMap<String, Long>()
+    private val declaredIconUrls = ConcurrentHashMap<String, String>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
+
+    private fun cacheKey(profileId: String, domain: String): String =
+        "${profileId.ifBlank { "default_personal" }}|$domain"
 
     fun clearForProfile(profileId: String) {
-        val prefix = "${profileId}|"
+        val prefix = "$profileId|"
         memoryCache.keys.removeIf { it.startsWith(prefix) }
-        failedKeys.removeIf { it.startsWith(prefix) }
+        failedUntil.keys.removeIf { it.startsWith(prefix) }
+        declaredIconUrls.keys.removeIf { it.startsWith(prefix) }
     }
 
     fun clearAll() {
         memoryCache.clear()
-        failedKeys.clear()
+        failedUntil.clear()
+        declaredIconUrls.clear()
+    }
+
+    fun hasCached(profileId: String, url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val domain = UrlUtils.extractDomain(url).trim().lowercase()
+        return memoryCache.containsKey(cacheKey(profileId, domain))
+    }
+
+    /** Records a page-declared `<link rel="icon">` href for later loads. */
+    fun noteDeclaredIcon(profileId: String, pageUrl: String?, iconUrl: String?, isPrivate: Boolean = false) {
+        if (isPrivate || pageUrl.isNullOrBlank() || iconUrl.isNullOrBlank()) return
+        if (iconUrl.startsWith("data:", ignoreCase = true)) return
+        val domain = UrlUtils.extractDomain(pageUrl).trim().lowercase()
+        if (domain.isBlank() || domain == "about:blank" || domain == "localhost") return
+        val resolved = try {
+            URL(URL(pageUrl), iconUrl).toString()
+        } catch (e: Exception) {
+            return
+        }
+        if (!resolved.startsWith("https://", ignoreCase = true) &&
+            !resolved.startsWith("http://", ignoreCase = true)
+        ) return
+        val key = cacheKey(profileId, domain)
+        if (declaredIconUrls[key] != resolved) {
+            declaredIconUrls[key] = resolved
+            // A newly declared icon deserves a retry even after a failure.
+            failedUntil.remove(key)
+        }
     }
 
     fun cacheFromWebViewIcon(profileId: String, url: String?, icon: Bitmap?, isPrivate: Boolean = false) {
@@ -45,7 +86,9 @@ object FaviconLoader {
         val domain = UrlUtils.extractDomain(url).trim().lowercase()
         if (domain.isBlank() || domain == "about:blank" || domain == "localhost") return
         if (icon.width > 1 && icon.height > 1) {
-            memoryCache[cacheKey(profileId, domain)] = icon.asImageBitmap()
+            val key = cacheKey(profileId, domain)
+            memoryCache[key] = icon.asImageBitmap()
+            failedUntil.remove(key)
         }
     }
 
@@ -60,37 +103,55 @@ object FaviconLoader {
 
         val key = cacheKey(profileId, domain)
         memoryCache[key]?.let { return it }
-        if (failedKeys.contains(key)) return null
+        val failedExpiry = failedUntil[key]
+        if (failedExpiry != null && System.currentTimeMillis() < failedExpiry) return null
 
-        return withContext(Dispatchers.IO) {
-            try {
-                val bitmap = fetchDirectOriginFavicon(domain)
-                val imageBitmap = bitmap?.asImageBitmap()
-                if (imageBitmap != null) {
-                    memoryCache[key] = imageBitmap
-                    imageBitmap
-                } else {
-                    failedKeys.add(key)
+        // Dedupe concurrent loads for the same key behind one fetch.
+        val mine = CompletableDeferred<ImageBitmap?>()
+        val existing = inFlight.putIfAbsent(key, mine)
+        if (existing != null) return existing.await()
+
+        try {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val bitmap = fetchDirectOriginFavicon(domain, declaredIconUrls[key])
+                    val imageBitmap = bitmap?.asImageBitmap()
+                    if (imageBitmap != null) {
+                        memoryCache[key] = imageBitmap
+                        failedUntil.remove(key)
+                        imageBitmap
+                    } else {
+                        failedUntil[key] = System.currentTimeMillis() + FAILED_TTL_MS
+                        null
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    failedUntil[key] = System.currentTimeMillis() + FAILED_TTL_MS
                     null
                 }
-            } catch (_: Throwable) {
-                failedKeys.add(key)
-                null
             }
+            mine.complete(result)
+            return result
+        } catch (t: Throwable) {
+            mine.complete(null)
+            throw t
+        } finally {
+            inFlight.remove(key, mine)
         }
     }
 
-    private fun fetchDirectOriginFavicon(domain: String): Bitmap? {
-        val endpoints = listOf(
-            "https://$domain/favicon.ico",
-            "https://$domain/apple-touch-icon.png"
-        )
-        // Null means a proxy is configured but unusable: fail closed.
+    private fun fetchDirectOriginFavicon(domain: String, declaredIconUrl: String?): Bitmap? {
+        val endpoints = buildList {
+            if (!declaredIconUrl.isNullOrBlank()) add(declaredIconUrl)
+            add("https://$domain/favicon.ico")
+            add("https://$domain/apple-touch-icon.png")
+            add("https://$domain/apple-touch-icon-precomposed.png")
+        }.distinct()
         val proxy = ProfileProxyManager.getActiveJavaNetProxy() ?: return null
 
         for (endpoint in endpoints) {
             var connection: HttpURLConnection? = null
-            var inputStream: InputStream? = null
             try {
                 val url = URL(endpoint)
                 connection = url.openConnection(proxy) as HttpURLConnection
@@ -101,8 +162,17 @@ object FaviconLoader {
                 connection.connect()
 
                 if (connection.responseCode in 200..299) {
-                    inputStream = connection.inputStream
-                    val decoded = BitmapFactory.decodeStream(inputStream)
+                    val bytes = connection.inputStream.use { input ->
+                        val buffer = ByteArray(MAX_ICON_BYTES + 1)
+                        var total = 0
+                        while (total < buffer.size) {
+                            val read = input.read(buffer, total, buffer.size - total)
+                            if (read < 0) break
+                            total += read
+                        }
+                        if (total > MAX_ICON_BYTES) null else buffer.copyOf(total)
+                    } ?: continue
+                    val decoded = decodeSampled(bytes)
                     if (decoded != null && decoded.width > 1 && decoded.height > 1) {
                         return decoded
                     }
@@ -110,13 +180,25 @@ object FaviconLoader {
             } catch (_: Exception) {
                 // Try next direct origin path
             } finally {
-                try {
-                    inputStream?.close()
-                } catch (_: Exception) { }
                 connection?.disconnect()
             }
         }
         return null
+    }
+
+    /** Bounds-first decode so a huge declared icon cannot OOM the loader. */
+    internal fun decodeSampled(bytes: ByteArray, maxDimension: Int = MAX_ICON_DIMENSION): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= maxDimension ||
+            bounds.outHeight / (sampleSize * 2) >= maxDimension
+        ) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 }
 

@@ -90,7 +90,7 @@ fun AddressBar(
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
-    var inputText by remember(activeTab?.url) { mutableStateOf(TextFieldValue(activeTab?.url ?: "")) }
+    var inputText by remember(activeTab?.id) { mutableStateOf(TextFieldValue(activeTab?.url ?: "")) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingSuggestions by remember { mutableStateOf(false) }
     var clipboardCandidate by remember { mutableStateOf<String?>(null) }

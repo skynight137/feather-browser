@@ -125,6 +125,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun rotatePrivateSeed() {
         _privateFingerprintSeed.value = repository.generateFingerprintSeed()
     }
+    // Cold-start intents arrive before Room tab restore finishes. Queue them
+    // so restore cannot clobber the requested page / media tab.
+    @Volatile private var tabsRestored = false
+    @Volatile private var pendingExternalInput: String? = null
+    @Volatile private var pendingMediaTabId: String? = null
 
     // Profiles Flow from DB
     val profiles: StateFlow<List<BrowserProfile>> = repository.profiles
@@ -287,6 +292,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         openInBackground: Boolean = false,
         isPrivate: Boolean = _isPrivateMode.value
     ) {
+        if (url.startsWith("tel:", ignoreCase = true) ||
+            url.startsWith("mailto:", ignoreCase = true) ||
+            url.startsWith("sms:", ignoreCase = true) ||
+            url.startsWith("geo:", ignoreCase = true)
+        ) {
+            openExternalScheme(url)
+            return
+        }
         val cleanedUrl = UrlSanitizer.sanitize(url, stripTrackingParams.value)
         val secureUrl = UrlUtils.applyHttpsMode(cleanedUrl, httpsMode.value)
         if (secureUrl == null) {
@@ -337,6 +350,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val isFindInPageActive: StateFlow<Boolean> = _isFindInPageActive.asStateFlow()
     private val _findQuery = MutableStateFlow("")
     val findQuery: StateFlow<String> = _findQuery.asStateFlow()
+    // Match counts per tab, so a background tab's find listener can never
+    // overwrite the counts shown for the active tab.
+    private val findResultsByTab = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
 
     // Settings Preferences
     val preferences = BrowserPreferences(application)
@@ -346,10 +362,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val themeMode = MutableStateFlow(preferences.getThemeMode())
     val useMaterialYou = MutableStateFlow(preferences.getUseMaterialYou())
     val newTabStyle = MutableStateFlow(preferences.getNewTabStyle())
-    val isAdBlockEnabled = MutableStateFlow(preferences.isAdBlockEnabled())
-    val blockThirdPartyCookies = MutableStateFlow(preferences.isBlockThirdPartyCookies())
+    // Profile is the single source of truth for these three toggles;
+    // applyProfileSettings overwrites the defaults when the profile loads.
+    val isAdBlockEnabled = MutableStateFlow(true)
+    val blockThirdPartyCookies = MutableStateFlow(true)
     val httpsMode = MutableStateFlow(preferences.getHttpsMode())
-    val enableBackgroundPlay = MutableStateFlow(preferences.isEnableBackgroundPlay())
+    val enableBackgroundPlay = MutableStateFlow(true)
     val downloadProvider = MutableStateFlow(preferences.getDownloadProvider())
     val isWeatherOnNewTab = MutableStateFlow(preferences.isWeatherOnNewTab())
     val isWeatherFahrenheit = MutableStateFlow(preferences.isWeatherFahrenheit())
@@ -380,13 +398,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _readerArticle = MutableStateFlow<ReaderArticle?>(null)
     val readerArticle: StateFlow<ReaderArticle?> = _readerArticle.asStateFlow()
 
-    private val _readerTheme = MutableStateFlow(ReaderTheme.SEPIA)
+    private val _readerTheme = MutableStateFlow(preferences.getReaderTheme())
     val readerTheme: StateFlow<ReaderTheme> = _readerTheme.asStateFlow()
 
-    private val _readerFontSize = MutableStateFlow(18)
+    private val _readerFontSize = MutableStateFlow(preferences.getReaderFontSize())
     val readerFontSize: StateFlow<Int> = _readerFontSize.asStateFlow()
 
-    private val _readerIsSerif = MutableStateFlow(true)
+    private val _readerIsSerif = MutableStateFlow(preferences.isReaderSerif())
     val readerIsSerif: StateFlow<Boolean> = _readerIsSerif.asStateFlow()
 
     fun setToolbarPosition(position: ToolbarPosition) {
@@ -394,9 +412,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         preferences.setToolbarPosition(position)
     }
 
-    fun setReaderTheme(theme: ReaderTheme) { _readerTheme.value = theme }
-    fun setReaderFontSize(size: Int) { _readerFontSize.value = size.coerceIn(12, 28) }
-    fun setReaderIsSerif(isSerif: Boolean) { _readerIsSerif.value = isSerif }
+    fun setReaderTheme(theme: ReaderTheme) {
+        _readerTheme.value = theme
+        preferences.setReaderTheme(theme)
+    }
+    fun setReaderFontSize(size: Int) {
+        val clamped = size.coerceIn(12, 28)
+        _readerFontSize.value = clamped
+        preferences.setReaderFontSize(clamped)
+    }
+    fun setReaderIsSerif(isSerif: Boolean) {
+        _readerIsSerif.value = isSerif
+        preferences.setReaderSerif(isSerif)
+    }
     fun setReaderArticle(article: ReaderArticle?) { _readerArticle.value = article }
 
     fun openReaderMode() {
@@ -435,6 +463,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setWeatherOnNewTab(enabled: Boolean) {
         isWeatherOnNewTab.value = enabled
         preferences.setWeatherOnNewTab(enabled)
+        if (enabled) refreshWeather(forceNetwork = false)
     }
 
     fun setWeatherFahrenheit(fahrenheit: Boolean) {
@@ -443,6 +472,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshWeather(forceNetwork: Boolean = false) {
+        // Weather lookup reveals approximate location; never fetch in private.
+        if (_isPrivateMode.value) return
         viewModelScope.launch {
             weatherRepository.refreshWeather(forceNetwork)
         }
@@ -470,13 +501,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setAdBlockEnabled(enabled: Boolean) {
         isAdBlockEnabled.value = enabled
-        preferences.setAdBlockEnabled(enabled)
         updateActiveProfile { it.copy(adBlockEnabled = enabled) }
+        promptReloadIfPageOpen("Ad blocker setting applies fully after reloading the page")
     }
 
     fun setBlockThirdPartyCookies(enabled: Boolean) {
         blockThirdPartyCookies.value = enabled
-        preferences.setBlockThirdPartyCookies(enabled)
         updateActiveProfile { it.copy(blockThirdPartyCookies = enabled) }
     }
 
@@ -487,8 +517,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setBackgroundPlay(enabled: Boolean) {
         enableBackgroundPlay.value = enabled
-        preferences.setEnableBackgroundPlay(enabled)
         updateActiveProfile { it.copy(backgroundPlayEnabled = enabled) }
+        if (!enabled) {
+            promptReloadIfPageOpen("Background play shim is removed after reloading the page")
+        }
+    }
+
+    private fun promptReloadIfPageOpen(message: String) {
+        val url = _activeTabState.value?.url
+        if (!url.isNullOrBlank() && url != "about:blank") {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun setDownloadProvider(provider: DownloadProvider) {
@@ -617,6 +656,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addQuickShortcut(title: String, url: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         val parsedUrl = UrlUtils.parseInputToUrl(url)
         viewModelScope.launch {
             repository.saveCustomShortcut(_currentProfileId.value, title, parsedUrl)
@@ -624,6 +667,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun editQuickShortcut(id: String, title: String, url: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         val parsedUrl = UrlUtils.parseInputToUrl(url)
         viewModelScope.launch {
             if (id.startsWith("auto_")) {
@@ -639,6 +686,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun removeQuickShortcut(id: String) {
+        if (_isPrivateMode.value) {
+            Toast.makeText(context, "Shortcuts are disabled in private mode", Toast.LENGTH_SHORT).show()
+            return
+        }
         viewModelScope.launch {
             if (id.startsWith("auto_")) {
                 val item = quickShortcuts.value.firstOrNull { it.id == id }
@@ -771,6 +822,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         tabsJob = viewModelScope.launch {
             repository.getTabsForProfile(profileId).collect { tabs ->
                 _normalTabs.value = tabs
+                if (!tabsRestored) {
+                    tabsRestored = true
+                    val pendingUrl = pendingExternalInput
+                    pendingExternalInput = null
+                    val pendingMedia = pendingMediaTabId
+                    pendingMediaTabId = null
+                    if (!pendingUrl.isNullOrBlank()) {
+                        // New tab: never overwrite a restored tab's page.
+                        openLinkInNewTab(
+                            url = UrlUtils.parseInputToUrl(pendingUrl, searchEngine.value),
+                            openInBackground = false,
+                            isPrivate = false
+                        )
+                    } else if (!pendingMedia.isNullOrBlank()) {
+                        openMediaTab(pendingMedia)
+                    }
+                    if (!pendingUrl.isNullOrBlank()) return@collect
+                }
                 if (!_isPrivateMode.value) {
                     if (tabs.isEmpty()) {
                         _activeTabId.value = ""
@@ -1093,6 +1162,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             isPrivate = tab.isPrivate,
             isDesktopMode = tab.isDesktopMode
         )
+        if (_isFindInPageActive.value && _findQuery.value.isNotBlank()) {
+            // Counts belong to the previous tab until this tab reports its
+            // own; clear them and re-run the search on the newly active tab.
+            _activeTabState.update { it?.copy(searchMatchCurrent = 0, searchMatchCount = 0) }
+            val query = _findQuery.value
+            viewModelScope.launch {
+                _webViewActionEvent.emit(WebViewAction.FindAllAsync(query, targetTabId = tab.id))
+            }
+        }
         if (autoDismiss) dismissSheet()
     }
 
@@ -1143,8 +1221,54 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      */
     fun openMediaTab(tabId: String) {
         if (tabId.isBlank()) return
-        if (currentTabs.value.none { it.id == tabId }) return
-        selectTab(tabId, autoDismiss = false)
+        if (!tabsRestored) {
+            pendingMediaTabId = tabId
+            return
+        }
+        if (currentTabs.value.any { it.id == tabId }) {
+            selectTab(tabId, autoDismiss = false)
+            return
+        }
+        // Media tab may live in the other mode's list; switch mode to reach it
+        // instead of dropping the notification tap.
+        val inPrivate = privateTabs.value.any { it.id == tabId }
+        val inNormal = _normalTabs.value.any { it.id == tabId }
+        when {
+            inPrivate && !_isPrivateMode.value -> {
+                _isPrivateMode.value = true
+                privateTabs.value.firstOrNull { it.id == tabId }?.let { activateTab(it, autoDismiss = false) }
+            }
+            inNormal && _isPrivateMode.value -> {
+                _isPrivateMode.value = false
+                _normalTabs.value.firstOrNull { it.id == tabId }?.let { activateTab(it, autoDismiss = false) }
+            }
+            else -> Unit // Unknown tab (closed / other profile): ignore.
+        }
+    }
+
+    /**
+     * Entry point for VIEW / SEND / WEB_SEARCH intents. External links never
+     * open inside a private session: while private they open in a new normal
+     * tab. Before tab restore completes the request is queued (see above).
+     */
+    fun openExternalUrl(input: String) {
+        val trimmed = input.trim()
+        if (trimmed.isBlank()) return
+        if (!tabsRestored) {
+            pendingExternalInput = trimmed
+            return
+        }
+        val parsed = UrlUtils.parseInputToUrl(trimmed, searchEngine.value)
+        if (_isPrivateMode.value) {
+            openLinkInNewTab(url = parsed, openInBackground = false, isPrivate = false)
+        } else if (_activeTabId.value.isBlank() ||
+            _activeTabState.value?.url.isNullOrBlank() ||
+            _activeTabState.value?.url == "about:blank"
+        ) {
+            navigateTo(trimmed)
+        } else {
+            openLinkInNewTab(url = parsed, openInBackground = false, isPrivate = false)
+        }
     }
 
     private fun pushClosedTabForUndo(tab: BrowserTab) {
@@ -1235,6 +1359,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             repository.deleteTab(tabId)
             clearTabRuntimeState(tabId)
+            navigationStates.remove(tabId)
+            recordedHistoryUrls.remove(tabId)
+            httpsFallbackUrls.remove(tabId)
+            failedMainFrameUrls.remove(tabId)
+            ContentBlocker.resetTabBlockCount(tabId)
+            findResultsByTab.remove(tabId)
             try {
                 if (com.example.media.MediaSessionManager.activeMediaTabId.value == tabId) {
                     com.example.media.MediaSessionManager.onMediaEnded(context, tabId)
@@ -1503,12 +1633,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { _webViewActionEvent.emit(WebViewAction.FindNext(forward, targetTabId = tabId)) }
     }
 
-    fun onFindMatchResult(activeMatchOrdinal: Int, numberOfMatches: Int) {
+    fun onFindMatchResult(tabId: String, activeMatchOrdinal: Int, numberOfMatches: Int) {
+        val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+        findResultsByTab[tabId] = current to numberOfMatches
+        if (tabId != _activeTabId.value) return
         _activeTabState.update {
-            it?.copy(
-                searchMatchCurrent = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0,
-                searchMatchCount = numberOfMatches
-            )
+            it?.copy(searchMatchCurrent = current, searchMatchCount = numberOfMatches)
         }
     }
 
@@ -1844,6 +1974,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tabId = _activeTabId.value
         val tab = _activeTabState.value
         if (tabId.isBlank() || tab == null || tab.url.isBlank() || tab.url == "about:blank") return
+        if (tab.isPrivate || _isPrivateMode.value) {
+            Toast.makeText(
+                context,
+                "Saving offline pages is disabled in private mode",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
 
         // Attribute to the originating tab: a private tab's offline archive
         // is recorded under private_session, never the normal profile.
@@ -2179,6 +2317,182 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Opens tel:/mailto:/sms:/geo: links in the matching system app. */
+    fun openExternalScheme(url: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "No app found to open this link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Copies an image (http(s) or data:) to the clipboard via MediaStore. */
+    fun copyImageToClipboard(imageUrl: String) {
+        if (imageUrl.startsWith("blob:", ignoreCase = true)) {
+            Toast.makeText(
+                context,
+                "Blob images cannot be copied directly; open the image first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bitmap = try {
+                if (imageUrl.startsWith("data:", ignoreCase = true)) {
+                    decodeDataUrl(imageUrl)?.second?.let {
+                        android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+                } else {
+                    val connection = java.net.URL(imageUrl)
+                        .openConnection(ProfileProxyManager.getActiveJavaNetProxy())
+                        as java.net.HttpURLConnection
+                    connection.connectTimeout = 5000
+                    connection.readTimeout = 5000
+                    try {
+                        if (connection.responseCode in 200..299) {
+                            val bytes = connection.inputStream.use { it.readBytes() }
+                            FaviconLoader.decodeSampled(bytes, maxDimension = 2048)
+                        } else null
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                launch(Dispatchers.Main) {
+                    Toast.makeText(context, "Unable to copy image", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val uri = try {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "feather_image_${System.currentTimeMillis()}.png")
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Feather")
+                    }
+                }
+                val inserted = context.contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                )
+                if (inserted != null) {
+                    context.contentResolver.openOutputStream(inserted)?.use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                }
+                inserted
+            } catch (e: Exception) {
+                null
+            }
+            launch(Dispatchers.Main) {
+                if (uri != null) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, "Image", uri))
+                    Toast.makeText(context, "Image copied", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Unable to copy image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Parses a data: URL into (mimeType, bytes); null when malformed. */
+    private fun decodeDataUrl(url: String): Pair<String, ByteArray>? {
+        return try {
+            val comma = url.indexOf(',')
+            if (comma < 0) return null
+            val header = url.substring(5, comma)
+            val payload = url.substring(comma + 1)
+            val mime = header.substringBefore(';').ifBlank { "application/octet-stream" }
+            val bytes = if (header.contains("base64", ignoreCase = true)) {
+                android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+            } else {
+                java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+            }
+            mime to bytes
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // Download handler from WebView
+    fun handleDownloadRequest(url: String, userAgent: String, contentDisposition: String, mimetype: String, contentLength: Long) {
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            Toast.makeText(
+                context,
+                "Blob downloads cannot be saved directly; open the file first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (url.startsWith("data:", ignoreCase = true)) {
+            val decoded = decodeDataUrl(url)
+            if (decoded == null) {
+                Toast.makeText(context, "Unable to download this data", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val (dataMime, bytes) = decoded
+            val extension = when (dataMime.lowercase()) {
+                "image/png" -> "png"
+                "image/jpeg" -> "jpg"
+                "image/gif" -> "gif"
+                "image/webp" -> "webp"
+                "image/svg+xml" -> "svg"
+                "application/pdf" -> "pdf"
+                "text/plain" -> "txt"
+                else -> "bin"
+            }
+            val dataFilename = "feather_download_${System.currentTimeMillis()}.$extension"
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    // Literal column names: MediaStore.Downloads is API 29+.
+                    val values = android.content.ContentValues().apply {
+                        put("_display_name", dataFilename)
+                        put("mime_type", dataMime)
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            put("relative_path", Environment.DIRECTORY_DOWNLOADS)
+                        }
+                    }
+                    val collection = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    } else {
+                        android.provider.MediaStore.Files.getContentUri("external")
+                    }
+                    val inserted = context.contentResolver.insert(collection, values)
+                    if (inserted != null) {
+                        context.contentResolver.openOutputStream(inserted)?.use { it.write(bytes) }
+                        repository.recordDownload(
+                            profileId = _currentProfileId.value,
+                            url = "data:$dataMime",
+                            filename = dataFilename,
+                            mimeType = dataMime,
+                            sizeBytes = bytes.size.toLong(),
+                            uri = inserted.toString(),
+                            status = "COMPLETED"
+                        )
+                        launch(Dispatchers.Main) {
+                            Toast.makeText(context, "Downloaded $dataFilename", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        launch(Dispatchers.Main) {
+                            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    launch(Dispatchers.Main) {
+                        Toast.makeText(context, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
+        val filename = URLUtil.guessFileName(url, contentDisposition, mimetype)
     /**
      * Download handler from WebView / context menu.
      *

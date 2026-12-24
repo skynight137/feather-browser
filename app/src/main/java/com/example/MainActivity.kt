@@ -112,9 +112,27 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val action = intent?.action
         val data = intent?.dataString
-        if (action == Intent.ACTION_VIEW && !data.isNullOrBlank()) {
-            viewModel.navigateTo(data)
-            intent.data = null
+        when (action) {
+            Intent.ACTION_VIEW -> if (!data.isNullOrBlank()) {
+                viewModel.openExternalUrl(data)
+                intent.data = null
+            }
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                if (!shared.isNullOrBlank()) {
+                    // Shared text often wraps the link in prose; prefer the first URL.
+                    val url = Regex("https?://\\S+").find(shared)?.value?.trimEnd('.', ',', ')', ']')
+                    viewModel.openExternalUrl(url ?: shared)
+                    intent.removeExtra(Intent.EXTRA_TEXT)
+                }
+            }
+            Intent.ACTION_WEB_SEARCH -> {
+                val query = intent.getStringExtra(android.app.SearchManager.QUERY)?.trim()
+                if (!query.isNullOrBlank()) {
+                    viewModel.openExternalUrl(query)
+                    intent.removeExtra(android.app.SearchManager.QUERY)
+                }
+            }
         }
 
         // Tapping the media notification / lock screen player should land on the tab that is

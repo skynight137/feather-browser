@@ -37,10 +37,8 @@ class WeatherRepository(
 
     suspend fun refreshWeather(forceNetwork: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (forceNetwork) {
-            sharedPrefs.edit().remove(KEY_CACHED_LOCATION).remove(KEY_CACHED_WEATHER).apply()
-        }
-
+        // Force-refresh must not destroy the offline fallback before the
+        // network fetch succeeds; cache is only replaced on success below.
         val cached = loadCachedWeather()
 
         if (!forceNetwork && cached != null && (now - cached.timestamp) < WEATHER_CACHE_TTL_MS) {
@@ -91,6 +89,8 @@ class WeatherRepository(
                     _weatherState.value = WeatherUiState.Error("Weather forecast currently unavailable")
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (cached != null) {
                 _weatherState.value = WeatherUiState.Offline(cached)

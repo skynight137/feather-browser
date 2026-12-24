@@ -76,22 +76,24 @@ class BrowserRepository(
     val exceptions: Flow<List<SiteException>> = database.privacyDao().getAllExceptions()
 
     suspend fun saveCustomShortcut(profileId: String, title: String, url: String, id: String? = null) = withContext(Dispatchers.IO) {
-        // UUID ids: timestamp ids collided across profiles, and REPLACE on a
-        // colliding id silently moved the other profile's shortcut here.
         val existing = id?.let { database.shortcutDao().getShortcutById(it) }
-        val shortcutId = if (id != null && (existing == null || existing.profileId == profileId)) {
-            id
-        } else {
-            "sc_" + java.util.UUID.randomUUID().toString()
-        }
-        database.shortcutDao().insertShortcut(
-            CustomShortcut(
-                id = shortcutId,
-                profileId = profileId,
-                title = title.ifBlank { url },
-                url = url
+        if (existing != null && existing.profileId == profileId) {
+            // Edit in place: REPLACE with a fresh row used to reset position
+            // to 0 and createdAt to now, reshuffling the shortcut grid.
+            database.shortcutDao().updateShortcut(
+                existing.copy(title = title.ifBlank { url }, url = url)
             )
-        )
+        } else {
+            database.shortcutDao().insertShortcut(
+                CustomShortcut(
+                    id = "sc_" + java.util.UUID.randomUUID().toString(),
+                    profileId = profileId,
+                    title = title.ifBlank { url },
+                    url = url,
+                    position = database.shortcutDao().getMaxShortcutPosition(profileId) + 1
+                )
+            )
+        }
     }
 
     suspend fun deleteCustomShortcut(id: String) = withContext(Dispatchers.IO) {
