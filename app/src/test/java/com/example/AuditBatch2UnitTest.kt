@@ -4,6 +4,8 @@ import com.example.browser.OmniboxBangs
 import com.example.browser.SearchEngine
 import com.example.browser.SearchSuggestionService
 import com.example.browser.UrlUtils
+import com.example.data.BookmarkExportHelper
+import com.example.data.model.Bookmark
 import com.example.privacy.UrlSanitizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,5 +149,37 @@ class AuditBatch2UnitTest {
             SearchEngine.GOOGLE.searchUrl + "kotlin",
             UrlUtils.parseInputToUrl("kotlin")
         )
+    }
+
+    // ---- Bookmark dedupe ----
+
+    @Test
+    fun bookmarkDedupe_normalizesHostPortAndTrailingSlash() {
+        assertEquals(
+            BookmarkExportHelper.normalizeUrlForDedupe("https://Example.COM:443/a/"),
+            BookmarkExportHelper.normalizeUrlForDedupe("https://example.com/a")
+        )
+        assertEquals(
+            BookmarkExportHelper.normalizeUrlForDedupe("https://example.com./"),
+            BookmarkExportHelper.normalizeUrlForDedupe("https://example.com")
+        )
+        // Path case and query stay significant.
+        assertFalse(
+            BookmarkExportHelper.normalizeUrlForDedupe("https://example.com/A") ==
+                BookmarkExportHelper.normalizeUrlForDedupe("https://example.com/a")
+        )
+    }
+
+    @Test
+    fun bookmarkDedupe_filterNewAgainstExistingAndBatch() {
+        val existing = listOf("https://example.com/a")
+        val parsed = listOf(
+            Bookmark(profileId = "p1", title = "dup existing", url = "https://EXAMPLE.com/a/"),
+            Bookmark(profileId = "p1", title = "new", url = "https://example.com/b"),
+            Bookmark(profileId = "p1", title = "dup batch", url = "https://example.com/b/"),
+            Bookmark(profileId = "p1", title = "new2", url = "https://other.example.com/")
+        )
+        val fresh = BookmarkExportHelper.filterNewBookmarks(existing, parsed)
+        assertEquals(listOf("new", "new2"), fresh.map { it.title })
     }
 }

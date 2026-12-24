@@ -33,6 +33,7 @@ class BrowserPreferences(context: Context) {
         private const val KEY_SEND_PRIVACY_SIGNALS = "pref_send_privacy_signals"
         private const val KEY_HIDE_COOKIE_BANNERS = "pref_hide_cookie_banners"
         private const val KEY_DEFAULT_TEXT_ZOOM = "pref_default_text_zoom"
+        private const val KEY_LAST_PROFILE_ID = "pref_last_profile_id"
     }
 
     fun getTotalBlockedCount(): Long {
@@ -235,4 +236,13 @@ class BrowserPreferences(context: Context) {
     fun setDefaultTextZoom(zoomPercent: Int) {
         prefs.edit().putInt(KEY_DEFAULT_TEXT_ZOOM, zoomPercent.coerceIn(50, 200)).apply()
     }
+
+    /** Last active normal profile, restored on restart (validated by caller). */
+    fun getLastProfileId(): String? =
+        prefs.getString(KEY_LAST_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun setLastProfileId(profileId: String) {
+        prefs.edit().putString(KEY_LAST_PROFILE_ID, profileId).apply()
+    }
 }
+
