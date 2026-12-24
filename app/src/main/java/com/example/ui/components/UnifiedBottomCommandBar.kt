@@ -173,6 +173,8 @@ fun UnifiedBottomCommandBar(
         }
         delay(120)
         onLocalSearch(trimmed).collect { daoLocalMatches = it }
+    }
+
     // Sync from the page URL only while not editing, so SPA/redirect URL
     // changes never wipe a query the user is typing.
     LaunchedEffect(activeTab?.url) {

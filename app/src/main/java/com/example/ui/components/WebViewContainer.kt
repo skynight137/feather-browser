@@ -1135,7 +1135,7 @@ fun WebViewContainer(
                                 handler: SslErrorHandler?,
                                 error: SslError?
                             ) {
-                                val activity = ctx.findActivity()
+                                val activity = context.findActivity()
                                 val failingUrl = error?.url ?: view?.url ?: ""
                                 if (activity == null || activity.isFinishing || activity.isDestroyed) {
                                     handler?.cancel()
@@ -1577,15 +1577,13 @@ fun WebViewContainer(
                                     view?.title?.let { pageTitle ->
                                         viewModel.onTitleChanged(tabId, pageTitle, finishedUrl)
                                     }
-                                url?.let {
-                                    viewModel.onPageFinished(tabId, it)
                                 }
                                 if (!isPrivate && view != null &&
                                     !com.example.browser.FaviconLoader.hasCached(effectiveProfileId, url)
                                 ) {
                                     try {
                                         view.evaluateJavascript(
-                                            "(function(){var l=document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"],link[rel="shortcut icon"]');return l?l.href:'';})()",
+                                            "(function(){var l=document.querySelector('link[rel~=icon],link[rel=apple-touch-icon],link[rel=\"shortcut icon\"]');return l?l.href:'';})()",
                                             { result ->
                                                 val href = result?.trim()?.trim('"')
                                                 if (!href.isNullOrBlank() && href != "null") {
@@ -1599,9 +1597,6 @@ fun WebViewContainer(
                                             }
                                         )
                                     } catch (e: Exception) { }
-                                }
-                                view?.title?.let {
-                                    viewModel.onTitleChanged(tabId, it)
                                 }
                                 viewModel.onNavigationStateChanged(
                                     tabId = tabId,
