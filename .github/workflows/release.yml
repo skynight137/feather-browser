@@ -198,6 +198,7 @@ jobs:
           - GM_cookie talks to the active profile's native CookieManager, so `list` includes HttpOnly cookies page JS cannot see. Android exposes name=value only: domain/path/secure/HttpOnly/SameSite/expiry/session come back null, never guessed. Grant-gated (@grant GM_cookie) + native confirmation per script/site/profile, current site only.
           - Example cookie-export script (file + webhook): docs/examples/cookie-export.user.js in this repo. Exported cookies can carry your login session — treat the file like a password.
           - Scripts are global across profiles and never run in private tabs.
+          - Desktop Site mode fixed: 1280px desktop layout viewport, Sec-CH-UA client hints agree with the desktop UA (Linux, not mobile), navigator identity follows desktop, and the desktop UA carries the installed WebView Chrome version instead of stale Chrome/128.
 
           ## Please test
           1. Install a userscript by URL and via the editor; check @match scoping and the floating menu button.
