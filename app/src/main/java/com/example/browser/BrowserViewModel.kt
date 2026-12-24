@@ -52,6 +52,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isPrivateMode = MutableStateFlow(false)
     val isPrivateMode: StateFlow<Boolean> = _isPrivateMode.asStateFlow()
 
+    // Cold-start intents arrive before Room tab restore finishes. Queue them
+    // so restore cannot clobber the requested page / media tab.
+    @Volatile private var tabsRestored = false
+    @Volatile private var pendingExternalInput: String? = null
+    @Volatile private var pendingMediaTabId: String? = null
+
     // Profiles Flow from DB
     val profiles: StateFlow<List<BrowserProfile>> = repository.profiles
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -219,6 +225,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     _isPrivateMode.value = true
                 } else if (!isPrivate && _isPrivateMode.value) {
                     _isPrivateMode.value = false
+                    // Leaving private mode ends the session, same as the toggle.
+                    clearPrivateSessionAsync()
                 }
                 // The tab Flow may not have emitted the just-inserted tab yet. Activate
                 // it directly so opening a link never shows a blank tab first.
@@ -586,6 +594,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         tabsJob = viewModelScope.launch {
             repository.getTabsForProfile(profileId).collect { tabs ->
                 _normalTabs.value = tabs
+                if (!tabsRestored) {
+                    tabsRestored = true
+                    val pendingUrl = pendingExternalInput
+                    pendingExternalInput = null
+                    val pendingMedia = pendingMediaTabId
+                    pendingMediaTabId = null
+                    if (!pendingUrl.isNullOrBlank()) {
+                        // New tab: never overwrite a restored tab's page.
+                        openLinkInNewTab(
+                            url = UrlUtils.parseInputToUrl(pendingUrl, searchEngine.value),
+                            openInBackground = false,
+                            isPrivate = false
+                        )
+                    } else if (!pendingMedia.isNullOrBlank()) {
+                        openMediaTab(pendingMedia)
+                    }
+                    if (!pendingUrl.isNullOrBlank()) return@collect
+                }
                 if (!_isPrivateMode.value) {
                     if (tabs.isEmpty()) {
                         _activeTabId.value = ""
@@ -827,8 +853,54 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      */
     fun openMediaTab(tabId: String) {
         if (tabId.isBlank()) return
-        if (currentTabs.value.none { it.id == tabId }) return
-        selectTab(tabId, autoDismiss = false)
+        if (!tabsRestored) {
+            pendingMediaTabId = tabId
+            return
+        }
+        if (currentTabs.value.any { it.id == tabId }) {
+            selectTab(tabId, autoDismiss = false)
+            return
+        }
+        // Media tab may live in the other mode's list; switch mode to reach it
+        // instead of dropping the notification tap.
+        val inPrivate = privateTabs.value.any { it.id == tabId }
+        val inNormal = _normalTabs.value.any { it.id == tabId }
+        when {
+            inPrivate && !_isPrivateMode.value -> {
+                _isPrivateMode.value = true
+                privateTabs.value.firstOrNull { it.id == tabId }?.let { activateTab(it, autoDismiss = false) }
+            }
+            inNormal && _isPrivateMode.value -> {
+                _isPrivateMode.value = false
+                _normalTabs.value.firstOrNull { it.id == tabId }?.let { activateTab(it, autoDismiss = false) }
+            }
+            else -> Unit // Unknown tab (closed / other profile): ignore.
+        }
+    }
+
+    /**
+     * Entry point for VIEW / SEND / WEB_SEARCH intents. External links never
+     * open inside a private session: while private they open in a new normal
+     * tab. Before tab restore completes the request is queued (see above).
+     */
+    fun openExternalUrl(input: String) {
+        val trimmed = input.trim()
+        if (trimmed.isBlank()) return
+        if (!tabsRestored) {
+            pendingExternalInput = trimmed
+            return
+        }
+        val parsed = UrlUtils.parseInputToUrl(trimmed, searchEngine.value)
+        if (_isPrivateMode.value) {
+            openLinkInNewTab(url = parsed, openInBackground = false, isPrivate = false)
+        } else if (_activeTabId.value.isBlank() ||
+            _activeTabState.value?.url.isNullOrBlank() ||
+            _activeTabState.value?.url == "about:blank"
+        ) {
+            navigateTo(trimmed)
+        } else {
+            openLinkInNewTab(url = parsed, openInBackground = false, isPrivate = false)
+        }
     }
 
     private fun pushClosedTabForUndo(tab: BrowserTab) {
