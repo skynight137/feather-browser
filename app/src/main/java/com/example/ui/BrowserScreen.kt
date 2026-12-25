@@ -579,61 +579,15 @@ fun BrowserScreen(
             )
         }
 
-        AnimatedVisibility(
+        // Settings in its own composable: it collects the settings flows
+        // itself and receives only stable params, so BrowserScreen root
+        // recompositions (tab progress, downloads, media, ~35 flows) skip
+        // it entirely instead of recomposing the whole Settings list.
+        SettingsOverlay(
+            viewModel = viewModel,
             visible = activeSheet == ActiveSheet.SETTINGS,
-            enter = fadeIn(tween(200)) + slideInVertically(tween(250)) { it / 4 },
-            exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 4 }
-        ) {
-            BackHandler(enabled = true) {
-                viewModel.dismissSheet()
-            }
-            SettingsScreen(
-                searchEngine = searchEngine,
-                onSearchEngineChange = { viewModel.setSearchEngine(it) },
-                themeMode = themeMode,
-                onThemeModeChange = { viewModel.setThemeMode(it) },
-                useMaterialYou = useMaterialYou,
-                onToggleMaterialYou = { viewModel.setUseMaterialYou(it) },
-                newTabStyle = newTabStyle,
-                onNewTabStyleChange = { viewModel.setNewTabStyle(it) },
-                toolbarPosition = toolbarPosition,
-                onToolbarPositionChange = { viewModel.setToolbarPosition(it) },
-                isWeatherEnabled = isWeatherEnabled,
-                onToggleWeather = { viewModel.setWeatherOnNewTab(it) },
-                isWeatherFahrenheit = isWeatherFahrenheit,
-                onToggleWeatherFahrenheit = { viewModel.setWeatherFahrenheit(it) },
-                isAdBlockEnabled = isAdBlockEnabled,
-                onToggleAdBlock = { viewModel.setAdBlockEnabled(it) },
-                blockThirdPartyCookies = blockThirdPartyCookies,
-                onToggleBlockThirdPartyCookies = { viewModel.setBlockThirdPartyCookies(it) },
-                httpsMode = httpsMode,
-                onHttpsModeChange = { viewModel.setHttpsMode(it) },
-                enableBackgroundPlay = enableBackgroundPlay,
-                onToggleBackgroundPlay = { viewModel.setBackgroundPlay(it) },
-                downloadProvider = downloadProvider,
-                onDownloadProviderChange = { viewModel.setDownloadProvider(it) },
-                stripTrackingParams = stripTrackingParams,
-                onToggleStripTrackingParams = { viewModel.setStripTrackingParams(it) },
-                sendPrivacySignals = sendPrivacySignals,
-                onToggleSendPrivacySignals = { viewModel.setSendPrivacySignals(it) },
-                hideCookieBanners = hideCookieBanners,
-                onToggleHideCookieBanners = { viewModel.setHideCookieBanners(it) },
-                pageTextZoom = pageTextZoom,
-                onPageTextZoomChange = { viewModel.setPageTextZoom(it) },
-                onOpenRepository = {
-                    val repoUrl = "https://github.com/aanneion/feather_browser"
-                    viewModel.dismissSheet()
-                    if (activeTabState?.url.isNullOrBlank() || activeTabState?.url == "about:blank") {
-                        viewModel.navigateTo(repoUrl)
-                    } else {
-                        viewModel.openLinkInNewTab(url = repoUrl, openInBackground = false, isPrivate = isPrivateMode)
-                    }
-                },
-                onOpenClearData = { showClearDataDialog = true },
-                onDismiss = { viewModel.dismissSheet() },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+            onOpenClearData = remember { { showClearDataDialog = true } }
+        )
 
         AnimatedVisibility(
             visible = activeSheet == ActiveSheet.BOOKMARKS,
@@ -922,6 +876,95 @@ fun BrowserScreen(
                 showClearDataDialog = false
             },
             onDismiss = { showClearDataDialog = false }
+        )
+    }
+}
+
+/**
+ * Settings sheet, isolated from [BrowserScreen] root state collection.
+ * Collects only the flows Settings renders; callbacks are remembered so
+ * [SettingsScreen] (all-stable params) is skippable when nothing it shows
+ * changed — root recompositions no longer cascade into the Settings list.
+ */
+@Composable
+private fun SettingsOverlay(
+    viewModel: BrowserViewModel,
+    visible: Boolean,
+    onOpenClearData: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)) + slideInVertically(tween(250)) { it / 4 },
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 4 }
+    ) {
+        BackHandler(enabled = true) { viewModel.dismissSheet() }
+        val searchEngine by viewModel.searchEngine.collectAsStateWithLifecycle()
+        val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+        val useMaterialYou by viewModel.useMaterialYou.collectAsStateWithLifecycle()
+        val newTabStyle by viewModel.newTabStyle.collectAsStateWithLifecycle()
+        val toolbarPosition by viewModel.toolbarPosition.collectAsStateWithLifecycle()
+        val isWeatherEnabled by viewModel.isWeatherOnNewTab.collectAsStateWithLifecycle()
+        val isWeatherFahrenheit by viewModel.isWeatherFahrenheit.collectAsStateWithLifecycle()
+        val isAdBlockEnabled by viewModel.isAdBlockEnabled.collectAsStateWithLifecycle()
+        val blockThirdPartyCookies by viewModel.blockThirdPartyCookies.collectAsStateWithLifecycle()
+        val httpsMode by viewModel.httpsMode.collectAsStateWithLifecycle()
+        val enableBackgroundPlay by viewModel.enableBackgroundPlay.collectAsStateWithLifecycle()
+        val downloadProvider by viewModel.downloadProvider.collectAsStateWithLifecycle()
+        val stripTrackingParams by viewModel.stripTrackingParams.collectAsStateWithLifecycle()
+        val sendPrivacySignals by viewModel.sendPrivacySignals.collectAsStateWithLifecycle()
+        val hideCookieBanners by viewModel.hideCookieBanners.collectAsStateWithLifecycle()
+        val pageTextZoom by viewModel.pageTextZoom.collectAsStateWithLifecycle()
+        SettingsScreen(
+            searchEngine = searchEngine,
+            onSearchEngineChange = remember(viewModel) { { viewModel.setSearchEngine(it) } },
+            themeMode = themeMode,
+            onThemeModeChange = remember(viewModel) { { viewModel.setThemeMode(it) } },
+            useMaterialYou = useMaterialYou,
+            onToggleMaterialYou = remember(viewModel) { { viewModel.setUseMaterialYou(it) } },
+            newTabStyle = newTabStyle,
+            onNewTabStyleChange = remember(viewModel) { { viewModel.setNewTabStyle(it) } },
+            toolbarPosition = toolbarPosition,
+            onToolbarPositionChange = remember(viewModel) { { viewModel.setToolbarPosition(it) } },
+            isWeatherEnabled = isWeatherEnabled,
+            onToggleWeather = remember(viewModel) { { viewModel.setWeatherOnNewTab(it) } },
+            isWeatherFahrenheit = isWeatherFahrenheit,
+            onToggleWeatherFahrenheit = remember(viewModel) { { viewModel.setWeatherFahrenheit(it) } },
+            isAdBlockEnabled = isAdBlockEnabled,
+            onToggleAdBlock = remember(viewModel) { { viewModel.setAdBlockEnabled(it) } },
+            blockThirdPartyCookies = blockThirdPartyCookies,
+            onToggleBlockThirdPartyCookies = remember(viewModel) { { viewModel.setBlockThirdPartyCookies(it) } },
+            httpsMode = httpsMode,
+            onHttpsModeChange = remember(viewModel) { { viewModel.setHttpsMode(it) } },
+            enableBackgroundPlay = enableBackgroundPlay,
+            onToggleBackgroundPlay = remember(viewModel) { { viewModel.setBackgroundPlay(it) } },
+            downloadProvider = downloadProvider,
+            onDownloadProviderChange = remember(viewModel) { { viewModel.setDownloadProvider(it) } },
+            stripTrackingParams = stripTrackingParams,
+            onToggleStripTrackingParams = remember(viewModel) { { viewModel.setStripTrackingParams(it) } },
+            sendPrivacySignals = sendPrivacySignals,
+            onToggleSendPrivacySignals = remember(viewModel) { { viewModel.setSendPrivacySignals(it) } },
+            hideCookieBanners = hideCookieBanners,
+            onToggleHideCookieBanners = remember(viewModel) { { viewModel.setHideCookieBanners(it) } },
+            pageTextZoom = pageTextZoom,
+            onPageTextZoomChange = remember(viewModel) { { viewModel.setPageTextZoom(it) } },
+            onOpenRepository = remember(viewModel) {
+                {
+                    val repoUrl = "https://github.com/aanneion/feather_browser"
+                    viewModel.dismissSheet()
+                    val url = viewModel.activeTabState.value?.url
+                    if (url.isNullOrBlank() || url == "about:blank") {
+                        viewModel.navigateTo(repoUrl)
+                    } else {
+                        viewModel.openLinkInNewTab(
+                            url = repoUrl, openInBackground = false,
+                            isPrivate = viewModel.isPrivateMode.value
+                        )
+                    }
+                }
+            },
+            onOpenClearData = onOpenClearData,
+            onDismiss = remember(viewModel) { { viewModel.dismissSheet() } },
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

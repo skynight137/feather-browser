@@ -189,10 +189,38 @@ object McpSettings {
 
     // ---- Audit log (capped, newest first) ----
 
-    @Synchronized
+    // Audit writes are coalesced: audit() only appends to an in-memory
+    // pending list and (re)arms a 1s debounce; the flush (state emission +
+    // rewriting the 200-entry JSONArray to SharedPreferences) runs once on
+    // a background thread. Previously every MCP request paid the full
+    // JSONArray serialization + prefs write synchronously on the request
+    // thread and emitted a new state, invalidating Settings layout per
+    // request while the user scrolled.
+    private val auditLock = Any()
+    private val pendingAudit = ArrayDeque<String>()
+    private val auditExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mcp-audit").apply { isDaemon = true }
+    }
+    private var auditFlush: java.util.concurrent.ScheduledFuture<*>? = null
+
     fun audit(entry: String) {
         val stamped = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}  $entry"
-        val next = (listOf(stamped) + _state.value.audit).take(AUDIT_CAP)
+        synchronized(auditLock) {
+            pendingAudit.addFirst(stamped)
+            while (pendingAudit.size > AUDIT_CAP) pendingAudit.removeLast()
+            auditFlush?.cancel(false)
+            auditFlush = auditExecutor.schedule({ flushAudit() }, 1, java.util.concurrent.TimeUnit.SECONDS)
+        }
+    }
+
+    private fun flushAudit() {
+        val drained: List<String>
+        synchronized(auditLock) {
+            if (pendingAudit.isEmpty()) return
+            drained = pendingAudit.toList()
+            pendingAudit.clear()
+        }
+        val next = (drained + _state.value.audit).take(AUDIT_CAP)
         update { it.copy(audit = next) }
         prefs?.edit()?.putString("audit", JSONArray(next).toString())?.apply()
     }
