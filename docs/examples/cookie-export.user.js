@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Cookie Export
 // @namespace    feather.examples
-// @version      1.2
-// @description  Export this site's cookies (including HttpOnly) to clipboard or a webhook, as JSON or text
+// @version      1.3
+// @description  Export this site's cookies (including HttpOnly) to clipboard or a webhook, as Cookie-Editor JSON or header-string text
 // @match        *://*/*
 // @grant        GM_cookie
 // @grant        GM_xmlhttpRequest
@@ -18,18 +18,21 @@
 
 // Example for Feather Browser's GM_cookie API. Cookies come from the active
 // profile's native CookieManager, so HttpOnly session cookies are included.
-// Android only exposes name=value pairs: domain/path/expiry/secure/httpOnly/
-// sameSite are returned as null, never guessed. The browser asks for your
-// confirmation the first time this script touches cookies on each site —
-// exported cookies can carry your login session, so treat the export
-// like a password.
+// The browser asks for your confirmation the first time this script touches
+// cookies on each site — exported cookies can carry your login session, so
+// treat the export like a password.
 //
-// Formats (toggle in the menu, remembered per script):
-//   json — { url, domain, exportedAt, cookies: [{ name, value, ... }] }
-//   text — Cookie header string: name=value; name2=value2
-// Text is a header string, not Netscape cookies.txt: Android does not
-// reveal cookie attributes, and fabricating domain/path/expiry defaults
-// would produce a file that looks authoritative but is not.
+// Formats (toggle in the menu, remembered per script) are the interoperable
+// Cookie-Editor formats, not a Feather-proprietary shape:
+//   json — bare array [{ name, value, domain, path, secure, httpOnly,
+//          sameSite, session, hostOnly, expirationDate, storeId }, ...],
+//          importable by Cookie-Editor (and by cookie-import.user.js)
+//   text — Header String: name=value; name2=value2
+// Android only exposes name=value pairs, so unknown attributes are exported
+// as null (secure/httpOnly/sameSite/expirationDate/storeId) rather than
+// guessed; domain defaults to the current host, path to "/", hostOnly to
+// true, and session to true (no known expiry). Reinstall/update this script
+// to get the Cookie-Editor JSON shape (v1.2 exported a wrapper object).
 
 (function () {
   'use strict';
@@ -41,19 +44,29 @@
 
   async function collect() {
     const cookies = await GM.cookie('list', { url: location.href });
-    return {
-      url: location.href,
-      domain: location.hostname,
-      exportedAt: new Date().toISOString(),
-      cookies: cookies,
-    };
+    // Cookie-Editor JSON shape: a bare array of chrome.cookies.Cookie-like
+    // objects. Attributes GM_cookie actually knows pass through; unknown
+    // ones stay null (Cookie-Editor's importer treats null as unset).
+    return cookies.map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain || location.hostname,
+      path: c.path || '/',
+      secure: c.secure != null ? c.secure : null,
+      httpOnly: c.httpOnly != null ? c.httpOnly : null,
+      sameSite: c.sameSite != null ? c.sameSite : null,
+      session: c.session != null ? c.session : c.expirationDate == null,
+      hostOnly: c.hostOnly != null ? c.hostOnly : true,
+      expirationDate: c.expirationDate != null ? c.expirationDate : null,
+      storeId: null,
+    }));
   }
 
-  function render(data, format) {
+  function render(cookies, format) {
     if (format === 'text') {
-      return data.cookies.map((c) => c.name + '=' + c.value).join('; ');
+      return cookies.map((c) => c.name + '=' + c.value).join('; ');
     }
-    return JSON.stringify(data, null, 2);
+    return JSON.stringify(cookies, null, 2);
   }
 
   function notify(text) {
@@ -81,14 +94,14 @@
 
     GM_registerMenuCommand('Export cookies to clipboard', async () => {
       try {
-        const data = await collect();
-        if (!data.cookies.length) {
+        const cookies = await collect();
+        if (!cookies.length) {
           notify('No cookies for this site');
           return;
         }
         const format = await getFormat();
-        GM_setClipboard(render(data, format));
-        notify(data.cookies.length + ' cookies copied to clipboard (' + format + ')');
+        GM_setClipboard(render(cookies, format));
+        notify(cookies.length + ' cookies copied to clipboard (' + format + ')');
       } catch (e) {
         notify(String(e && e.message || e));
       }
@@ -100,8 +113,8 @@
         hook = prompt('Webhook URL (receives a POST)', hook || 'https://');
         if (!hook || hook === 'https://') return;
         await GM.setValue('webhookUrl', hook);
-        const data = await collect();
-        if (!data.cookies.length) {
+        const cookies = await collect();
+        if (!cookies.length) {
           notify('No cookies for this site');
           return;
         }
@@ -112,9 +125,9 @@
           headers: {
             'Content-Type': format === 'text' ? 'text/plain' : 'application/json',
           },
-          data: render(data, format),
+          data: render(cookies, format),
           onload: (r) => notify(
-            'Webhook replied ' + r.status + ' (' + data.cookies.length +
+            'Webhook replied ' + r.status + ' (' + cookies.length +
             ' cookies, ' + format + ')'
           ),
           onerror: (r) => notify('Webhook failed: ' + (r.error || r.status)),

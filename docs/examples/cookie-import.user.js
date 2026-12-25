@@ -2,7 +2,7 @@
 // @name         Cookie Import
 // @namespace    feather.examples
 // @version      1.0
-// @description  Import cookies for this site from pasted JSON or a Cookie header string (including HttpOnly)
+// @description  Import cookies for this site from pasted Cookie-Editor JSON, Netscape cookies.txt, or Header String (including HttpOnly)
 // @match        *://*/*
 // @grant        GM_cookie
 // @grant        GM_registerMenuCommand
@@ -10,18 +10,21 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-// Companion to cookie-export.user.js. Paste either format the export
-// produces:
-//   json — { url, domain, exportedAt, cookies: [{ name, value, ... }] }
-//          (a bare [ { name, value, ... }, ... ] array also works)
-//   text — Cookie header string: name=value; name2=value2
-// JSON attributes (domain/path/secure/httpOnly/sameSite/expirationDate/
-// session) are passed through when present and non-null; text carries
-// name=value only. Import is limited to the current site: cookies whose
-// domain does not cover this host are skipped and reported, never planted
-// on another origin. The browser asks for your confirmation the first time
-// this script touches cookies on each site — imported cookies can carry a
-// login session, so only import exports you trust.
+// Companion to cookie-export.user.js, interoperable with Cookie-Editor
+// (xib247/cookie-editor). Paste any of its export formats:
+//   JSON        — bare array [{ name, value, domain, path, secure,
+//                 httpOnly, sameSite, session, hostOnly, expirationDate,
+//                 storeId }, ...] (storeId is ignored on import)
+//   Netscape    — cookies.txt lines, incl. the #HttpOnly_ prefix
+//   Header String — name=value; name2=value2
+// The Feather v1.2 wrapper { url, domain, exportedAt, cookies: [...] } is
+// also accepted for backward compatibility. Attributes are passed through
+// when present and non-null; Header String carries name=value only. Import
+// is limited to the current site: cookies whose domain does not cover this
+// host are skipped and reported, never planted on another origin. The
+// browser asks for your confirmation the first time this script touches
+// cookies on each site — imported cookies can carry a login session, so
+// only import exports you trust.
 
 (function () {
   'use strict';
@@ -73,14 +76,18 @@
             ' does not cover ' + location.hostname);
           return;
         }
-        cookie.domain = raw.domain.trim();
+        // hostOnly cookies must not carry a Domain attribute, or they turn
+        // into domain cookies covering subdomains.
+        if (raw.hostOnly !== true) cookie.domain = raw.domain.trim();
       }
       if (typeof raw.path === 'string' && raw.path.trim() !== '' &&
           !/[;\r\n]/.test(raw.path)) {
         cookie.path = raw.path.trim();
       }
-      if (raw.secure === true) cookie.secure = true;
-      if (raw.httpOnly === true) cookie.httpOnly = true;
+      if (raw.secure === true || raw.secure === 'true') cookie.secure = true;
+      if (raw.httpOnly === true || raw.httpOnly === 'true') {
+        cookie.httpOnly = true;
+      }
       if (typeof raw.sameSite === 'string') {
         var sameSite = raw.sameSite.trim().toLowerCase();
         if (sameSite === 'lax') cookie.sameSite = 'Lax';
@@ -91,12 +98,14 @@
           cookie.secure = true;
         }
       }
-      if (typeof raw.expirationDate === 'number' &&
-          isFinite(raw.expirationDate) && raw.expirationDate > 0) {
-        // Accept seconds (our export / Chrome) or milliseconds.
-        cookie.expirationDate = raw.expirationDate > 1e12
-          ? Math.floor(raw.expirationDate / 1000)
-          : Math.floor(raw.expirationDate);
+      var expiration = raw.expirationDate != null
+        ? Number(raw.expirationDate)
+        : (raw.expiration != null ? Number(raw.expiration) : NaN);
+      if (isFinite(expiration) && expiration > 0) {
+        // Accept seconds (Cookie-Editor / Chrome / Netscape) or ms.
+        cookie.expirationDate = expiration > 1e12
+          ? Math.floor(expiration / 1000)
+          : Math.floor(expiration);
       }
       if (raw.session === true) {
         cookie.session = true;
@@ -114,6 +123,34 @@
         throw new Error('JSON has no cookies array');
       }
       list.forEach(add);
+    } else if (/(^|\n)\s*(#HttpOnly_|[^\s#][^\n]*\t[^\n]*\t)/.test(trimmed)) {
+      // Netscape cookies.txt:
+      // domain \t includeSubdomains \t path \t secure \t expiration \t
+      // name \t value, with #HttpOnly_ prefixing HttpOnly lines.
+      trimmed.split(/\r?\n/).forEach(function (line) {
+        var row = line.trimStart();
+        if (row === '') return;
+        var httpOnly = row.startsWith('#HttpOnly_');
+        if (httpOnly) row = row.substring('#HttpOnly_'.length);
+        if (row.startsWith('#')) return;
+        var fields = row.split('\t');
+        if (fields.length < 6) {
+          skipped.push('invalid Netscape line: "' + row.slice(0, 40) + '"');
+          return;
+        }
+        var expiration = Number(fields[4]);
+        add({
+          domain: fields[0].trim(),
+          hostOnly: fields[1].trim().toLowerCase() !== 'true',
+          path: fields[2].trim(),
+          secure: fields[3].trim().toLowerCase() === 'true',
+          expirationDate: expiration > 0 ? expiration : null,
+          session: !(expiration > 0),
+          name: fields[5].trim(),
+          value: fields.slice(6).join('\t'),
+          httpOnly: httpOnly,
+        });
+      });
     } else {
       trimmed.split(';').forEach(function (part) {
         var pair = part.trim();
@@ -137,7 +174,7 @@
   async function importCookies() {
     var pasted = prompt(
       'Paste cookies for ' + location.hostname +
-      ' (JSON export or name=value; name2=value2):', ''
+      ' (Cookie-Editor JSON, Netscape cookies.txt, or Header String):', ''
     );
     if (pasted == null || pasted.trim() === '') return;
 
