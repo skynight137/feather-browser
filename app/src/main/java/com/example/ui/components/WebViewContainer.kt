@@ -800,6 +800,13 @@ fun WebViewContainer(
     val currentCustomUserAgentState by rememberUpdatedState(effectiveCustomUserAgent)
     val currentFingerprintSeed by rememberUpdatedState(effectiveFingerprintSeed)
     val currentWebRtcProtection by rememberUpdatedState(effectiveWebRtcProtection)
+    val currentEffectiveProfileId by rememberUpdatedState(effectiveProfileId)
+    val currentIsPrivate by rememberUpdatedState(isPrivate)
+    val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
+    // User scripts never run in private tabs: their GM storage is persistent
+    // and shared, which would leak across the private boundary.
+    val combinedUserScript = if (isPrivate) null else collectedUserScript
+    val currentCombinedUserScript by rememberUpdatedState(combinedUserScript)
 
     var renderCrashCount by remember(tabId) { mutableStateOf(0) }
 
@@ -866,6 +873,28 @@ fun WebViewContainer(
                             defaultUserAgent
                         ),
                         defaultUserAgent
+                    )
+                    // Install the new document-start generation synchronously,
+                    // before reloading. Waiting for the isDesktopMode effect
+                    // races this reload: the first navigation could still use
+                    // the previous generation (no desktop viewport script when
+                    // enabling, stale desktop viewport/identity when disabling),
+                    // so desktop layout only appeared after a manual refresh.
+                    installDocumentStartScripts(
+                        webView = webView,
+                        profileId = currentEffectiveProfileId,
+                        adBlockEnabled = currentAdBlockEnabled,
+                        backgroundPlayEnabled = currentEnableBackgroundPlay,
+                        sendPrivacySignals = currentSendPrivacySignals,
+                        hideCookieBanners = currentHideCookieBanners,
+                        preset = currentPresetState,
+                        customUserAgent = currentCustomUserAgentState,
+                        fingerprintSeed = currentFingerprintSeed,
+                        webRtcProtectionEnabled = currentWebRtcProtection,
+                        isPrivate = currentIsPrivate,
+                        userScript = currentCombinedUserScript,
+                        isDesktopMode = action.enabled,
+                        whitelistedDomains = currentWhitelistedDomains
                     )
                     val currentUrl = webView.url.orEmpty()
                     val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
@@ -1013,12 +1042,6 @@ fun WebViewContainer(
             webView.evaluateJavascript(themeScript, null)
         } catch (e: Exception) { }
     }
-
-    val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
-    // User scripts never run in private tabs: their GM storage is persistent
-    // and shared, which would leak across the private boundary.
-    val combinedUserScript = if (isPrivate) null else collectedUserScript
-    val currentProfileIdRef by rememberUpdatedState(effectiveProfileId)
 
     val supportsDocumentStart = remember {
         try { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } catch (t: Throwable) { false }
@@ -1235,7 +1258,7 @@ fun WebViewContainer(
                         )
                         val userScriptBridge = FeatherUserScriptBridge(
                             java.lang.ref.WeakReference(this),
-                            profileIdProvider = { currentProfileIdRef },
+                            profileIdProvider = { currentEffectiveProfileId },
                             activityContext = ctx
                         )
                         addJavascriptInterface(userScriptBridge, UserScriptEngine.BRIDGE_NAME)
