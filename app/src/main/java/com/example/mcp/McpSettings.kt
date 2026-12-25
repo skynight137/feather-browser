@@ -189,6 +189,7 @@ object McpSettings {
 
     // ---- Audit log (capped, newest first) ----
 
+    @Synchronized
     fun audit(entry: String) {
         val stamped = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}  $entry"
         val next = (listOf(stamped) + _state.value.audit).take(AUDIT_CAP)

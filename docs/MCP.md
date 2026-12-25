@@ -57,6 +57,14 @@ expose attributes — domain/path/secure/HttpOnly/SameSite/expiry come back
 - `evaluate_js` and cookie tools are **separate opt-ins**, off by default.
 - **Per-profile scope**: unchecked profiles are invisible to MCP.
 - Private tabs/profile excluded unless explicitly opted in.
-- Device-auth locked profiles stay locked; MCP never bypasses the lock.
+- Device-auth locked profiles stay locked; MCP never bypasses the lock
+  (including cookie tools against a locked profile's jar).
+- Navigation is http(s) or a search query only — `file:`, `data:`,
+  `javascript:`, `intent:` and other explicit schemes are refused.
+- `set_cookies` Domain attributes must cover the URL host; cookie tools
+  take http(s) URLs and real, in-scope profile ids only.
+- Non-loopback `Origin` headers are rejected (DNS-rebinding defence), and
+  every method except `initialize`/`ping` needs the issued
+  `Mcp-Session-Id`.
 - Rate limit (240 req/min/IP), request/response size caps, audit log in
   Settings (latest calls, capped at 200).
