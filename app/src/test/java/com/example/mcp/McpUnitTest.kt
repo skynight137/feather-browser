@@ -6,7 +6,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+// Robolectric provides a real org.json implementation (android.jar stubs throw).
+@RunWith(RobolectricTestRunner::class)
 class McpUnitTest {
 
     @Test
