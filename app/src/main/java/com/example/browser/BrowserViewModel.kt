@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -502,7 +503,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setAdBlockEnabled(enabled: Boolean) {
         isAdBlockEnabled.value = enabled
         updateActiveProfile { it.copy(adBlockEnabled = enabled) }
-        promptReloadIfPageOpen("Ad blocker setting applies fully after reloading the page")
+        // No reload prompt: WebViewContainer installs the new document-start
+        // generation and reloads the active page itself (inactive tabs are
+        // told on return), so the toggle applies on the first load.
     }
 
     fun setBlockThirdPartyCookies(enabled: Boolean) {
@@ -518,16 +521,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setBackgroundPlay(enabled: Boolean) {
         enableBackgroundPlay.value = enabled
         updateActiveProfile { it.copy(backgroundPlayEnabled = enabled) }
-        if (!enabled) {
-            promptReloadIfPageOpen("Background play shim is removed after reloading the page")
-        }
-    }
-
-    private fun promptReloadIfPageOpen(message: String) {
-        val url = _activeTabState.value?.url
-        if (!url.isNullOrBlank() && url != "about:blank") {
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
+        // Enabling applies immediately (shim evaluate + visibility behavior);
+        // disabling reloads media pages via WebViewContainer, since the shim
+        // cannot be unhooked from a loaded page.
     }
 
     fun setDownloadProvider(provider: DownloadProvider) {
@@ -809,6 +805,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val freshSeed = repository.generateFingerprintSeed()
             repository.updateProfileFields(profileId) { it.copy(fingerprintSeed = freshSeed) }
             if (_currentProfileId.value == profileId) {
+                // Recreate WebViews only once the profiles flow carries the
+                // new seed; recreating on the stale profile would load the
+                // first page with the old identity and only fix the handlers
+                // afterwards (same race class as the Desktop Mode toggle).
+                withTimeoutOrNull(2_000) {
+                    profiles.first { list ->
+                        list.firstOrNull { it.id == profileId }?.fingerprintSeed == freshSeed
+                    }
+                }
                 profileIdentityVersion.value += 1
             }
             Toast.makeText(context, "Generated new hardware fingerprint identity", Toast.LENGTH_SHORT).show()
@@ -1112,6 +1117,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     previous.webRtcProtectionEnabled != ensuredProfile.webRtcProtectionEnabled ||
                     previous.proxyUrl != ensuredProfile.proxyUrl)
             if (identityChanged && _currentProfileId.value == ensuredProfile.id) {
+                // Wait until the profiles flow reflects the edit before
+                // recreating WebViews, or the recreated WebView's first load
+                // still uses the previous preset/UA/seed/WebRTC identity.
+                withTimeoutOrNull(2_000) {
+                    profiles.first { list ->
+                        val updated = list.firstOrNull { it.id == ensuredProfile.id }
+                        updated != null &&
+                            updated.fingerprintPreset == ensuredProfile.fingerprintPreset &&
+                            updated.customUserAgent == ensuredProfile.customUserAgent &&
+                            updated.fingerprintSeed == ensuredProfile.fingerprintSeed &&
+                            updated.webRtcProtectionEnabled == ensuredProfile.webRtcProtectionEnabled &&
+                            updated.proxyUrl == ensuredProfile.proxyUrl
+                    }
+                }
                 profileIdentityVersion.value += 1
             }
         }
@@ -2741,7 +2760,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val isExempt = repository.isSiteAdBlockDisabled(profileId, domain)
             repository.toggleSiteAdBlockException(profileId, domain, !isExempt)
-            reload()
+            // No reload() here: emitting Reload raced the exceptions flow, so
+            // the first reload could still carry the old whitelist generation.
+            // WebViewContainer reloads once the new whitelist arrives, after
+            // installing the matching document-start scripts.
         }
     }
 
