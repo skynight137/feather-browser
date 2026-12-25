@@ -359,8 +359,24 @@ object McpTools {
         Thread.sleep(350)
         val png = try {
             onMain {
-            val width = webView.width
-            val height = webView.height
+            var width = webView.width
+            var height = webView.height
+            if (width <= 0 || height <= 0) {
+                // A tab composed while backgrounded never got a window
+                // layout pass. Measure/layout it offscreen at display
+                // size so it can still be drawn; foreground layout will
+                // redo this properly when Sky returns.
+                val metrics = webView.resources.displayMetrics
+                val w = metrics.widthPixels.coerceAtLeast(1)
+                val h = metrics.heightPixels.coerceAtLeast(1)
+                webView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY)
+                )
+                webView.layout(0, 0, w, h)
+                width = webView.width
+                height = webView.height
+            }
             if (width <= 0 || height <= 0) {
                 throw McpToolException(
                     "Tab is not laid out (width=$width height=$height)." + backgroundNote()
