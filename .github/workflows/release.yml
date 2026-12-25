@@ -195,7 +195,7 @@ jobs:
             --title "Sky Browser ${TAG}" \
             --notes "Sky Browser ${TAG} (package com.sky.browser).
 
-          > **Migrating from the predecessor app:** Sky uses a new package name (`com.sky.browser`), so this is a clean install next to the old app — old data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks first, then import in Sky.
+          > **Migrating from the predecessor app:** Sky uses a new package name (\`com.sky.browser\`), so this is a clean install next to the old app — old data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks first, then import in Sky.
 
           Based on Feather Browser by aanneion (MIT), with user scripts, GM_cookie, and MCP server.
 
