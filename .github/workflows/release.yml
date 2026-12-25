@@ -189,9 +189,10 @@ jobs:
         run: |
           TAG="${{ steps.version_step.outputs.tag }}"
           cat > release-notes.md <<'NOTES'
-          Fork pre-release of Feather with Tampermonkey-style **User Scripts** (not an upstream release; upstream PR pending).
+          Fork pre-release of Feather with **User Scripts + embedded MCP server** (not an upstream release; MCP is a fork feature first).
 
           ## What's new
+          - **MCP server (new)**: Settings → MCP SERVER, default OFF. Streamable HTTP JSON-RPC at `http://<device-ip>:8765/mcp`, bearer pairing token (copy/QR/regenerate, AES-GCM KeyStore-encrypted), foreground service + persistent notification while running, audit log in Settings. Tools: list_tabs, open_tab, close_tab, navigate, reload, back, forward, get_page_text, get_html, screenshot (PNG base64, downscaled/capped), evaluate_js, list_profiles, switch_profile, get_cookies, set_cookies. evaluate_js and cookie tools are separate opt-ins (off by default); per-profile scope checkboxes; private tabs excluded unless opted in; device-auth locked profiles stay locked; rate/size caps. Client: `claude mcp add --transport http feather http://<device-ip>:8765/mcp --header "Authorization: Bearer <TOKEN>"` — Settings has Copy client config. Docs: docs/MCP.md. **Threat model: token holder = session holder.** Use LAN/Tailscale only, never port-forward to the public internet.
           - Menu → User Scripts: install from a `.user.js` URL with a review screen (runs-on, grants, @connect), write/edit in the built-in editor, per-script toggle, master switch, update check.
           - Metadata: @match/@include/@exclude/@exclude-match/@connect/@grant/@run-at/@noframes/@require/@resource/@updateURL/@downloadURL.
           - GM APIs (GM_* and GM.* promise forms): info, log, storage + value listeners, addStyle, addElement, xmlHttpRequest (@connect enforced), download, notification, openInTab, setClipboard, getResourceText/URL, menu commands (floating menu button), and **GM_cookie**.
@@ -206,6 +207,7 @@ jobs:
           - Full feature audit fix batch: per-profile site exceptions (Room v8), device-auth gate for locked profiles, proxy fail-closed + private isolation, consistent fingerprint identity/client hints, media bridge origin gate + ownership, private-mode leak fixes (downloads/NTP/.mht), suggestion privacy gate, GPC/DNT on in-page navigations, bookmark import dedupe, history/DAO search, tab restore, download progress/cancel/blob, IME keyboard padding, intents (SEND/WEB_SEARCH/default-browser role), weather/reader/find/error-page/shortcut/favicon fixes. QR scan still absent (generate only).
 
           ## Please test
+          0. MCP: enable Settings → MCP SERVER, copy client config, connect from Claude Code/an MCP client over LAN/Tailscale; try list_tabs, navigate, get_page_text, screenshot; enable evaluate_js + cookie opt-ins only if you accept the threat model above.
           1. Install a userscript by URL and via the editor; check @match scoping and the floating menu button.
           2. GM_setValue/GM_getValue persistence across restart; GM_addStyle; GM_xmlhttpRequest with @connect.
           3. Toggle Desktop Site once on a responsive site: desktop layout must apply without a second refresh; toggle back restores mobile.
@@ -218,7 +220,7 @@ jobs:
           NOTES
           gh release delete "${TAG}" --yes --cleanup-tag 2>/dev/null || true
           gh release create "${TAG}" release-assets/* \
-            --title "Feather Browser ${TAG} (fork pre-release: user scripts)" \
+            --title "Feather Browser ${TAG} (fork pre-release: user scripts + MCP server)" \
             --notes-file release-notes.md \
             --prerelease \
             --target "${{ github.sha }}"
