@@ -8,7 +8,7 @@ MCP client (Claude Code, etc.) can drive Feather over LAN/Tailscale.
 Settings → **MCP SERVER** → toggle on. Default **OFF**; off = no listener.
 While running, a persistent notification shows with a Stop action.
 
-- Endpoint: `http://<device-ip>:8765/mcp` (Streamable HTTP, JSON-RPC 2.0)
+- Endpoint: `http://<device-ip>:8931/mcp` (Streamable HTTP, JSON-RPC 2.0)
 - Auth: `Authorization: Bearer <pairing token>` on every request. The token is
   generated in Settings (copy button, QR, regenerate). Stored AES-256-GCM
   encrypted under an AndroidKeyStore key.
@@ -18,7 +18,7 @@ While running, a persistent notification shows with a Stop action.
 ## Client config
 
 ```bash
-claude mcp add --transport http feather http://<device-ip>:8765/mcp \
+claude mcp add --transport http feather http://<device-ip>:8931/mcp \
   --header "Authorization: Bearer <TOKEN>"
 ```
 
@@ -29,7 +29,7 @@ Or `mcp.json`:
   "mcpServers": {
     "feather": {
       "type": "http",
-      "url": "http://<device-ip>:8765/mcp",
+      "url": "http://<device-ip>:8931/mcp",
       "headers": { "Authorization": "Bearer <TOKEN>" }
     }
   }
