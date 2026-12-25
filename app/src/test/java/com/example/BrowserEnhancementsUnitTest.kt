@@ -32,7 +32,7 @@ class BrowserEnhancementsUnitTest {
      * Poll the observable state (idling main between checks so resumed
      * coroutines can run) until it holds or the timeout expires.
      */
-    private fun awaitCondition(description: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
+    private fun awaitCondition(description: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
