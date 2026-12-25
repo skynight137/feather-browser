@@ -36,6 +36,7 @@ import com.example.privacy.YouTubeAdBlocker
 import com.example.media.MediaControlAction
 import com.example.media.MediaSessionManager
 import com.example.media.BrowserPlaybackState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import android.content.Context
 import android.content.Intent
@@ -1260,6 +1261,22 @@ fun WebViewContainer(
         lastDocumentStartWebView.value = webView
         val currentUrl = webView.url ?: return@LaunchedEffect
         if (requiresReload) {
+            val identityChanged = previousConfig != null &&
+                (previousConfig.preset != config.preset ||
+                    previousConfig.customUserAgent != config.customUserAgent ||
+                    previousConfig.fingerprintSeed != config.fingerprintSeed ||
+                    previousConfig.webRtcProtectionEnabled != config.webRtcProtectionEnabled)
+            if (identityChanged) {
+                // A current-profile identity edit also recreates the
+                // WebView (profileIdentityVersion) once the profiles flow
+                // reflects it, and the recreated WebView loads the page
+                // itself. Reloading here too would load the page twice.
+                // Give recreation a brief window to supersede this effect
+                // (it cancels on webViewRef change); if none comes — e.g.
+                // the edit targeted a non-current profile — reload below.
+                delay(700)
+                if (lastDocumentStartWebView.value !== webView) return@LaunchedEffect
+            }
             if (isActive) {
                 if (currentUrl.startsWith("http://", ignoreCase = true) ||
                     currentUrl.startsWith("https://", ignoreCase = true)
