@@ -28,6 +28,7 @@ class BrowserApplication : Application() {
         // foreground-service notification posted against a channel created in the same
         // instant can be dropped; pre-creating removes that race.
         UserScriptManager.init(this)
+        com.example.diagnostics.Diagnostics.startWatchdog(this)
 
         try {
             MediaPlaybackService.createNotificationChannel(this)

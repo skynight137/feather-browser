@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.browser.*
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
+import com.example.diagnostics.Diagnostics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +98,35 @@ fun SettingsScreen(
     // MCP state collected once here (audit stripped in the holder) so the
     // MCP blocks below can be separate LazyColumn items.
     val mcpHolder = rememberMcpSettingsHolder()
+
+    // Freeze diagnostics: frame timing while Settings is on screen.
+    DisposableEffect(Unit) {
+        Diagnostics.startFrameRecording()
+        onDispose { Diagnostics.stopFrameRecording() }
+    }
+    val diagnosticsScope = rememberCoroutineScope()
+    val diagnosticsExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            diagnosticsScope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val extra = org.json.JSONObject()
+                            .put("mcpAuditEntries", com.example.mcp.McpSettings.auditCount())
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(Diagnostics.exportJson(extra).toByteArray(Charsets.UTF_8))
+                        } ?: error("no output stream")
+                    }.isSuccess
+                }
+                android.widget.Toast.makeText(
+                    context,
+                    if (ok) "Diagnostics exported" else "Diagnostics export failed",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -344,12 +375,15 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    // Local drag state: committing per tick wrote prefs and
+                    // re-zoomed every WebView on the main thread mid-scroll.
+                    var zoomDrag by remember(pageTextZoom) { mutableStateOf(pageTextZoom.toFloat()) }
                     Slider(
-                        value = pageTextZoom.toFloat(),
+                        value = zoomDrag,
                         onValueChange = { raw ->
-                            val snapped = ((raw / 10f).toInt() * 10).coerceIn(50, 200)
-                            onPageTextZoomChange(snapped)
+                            zoomDrag = ((raw / 10f).toInt() * 10).coerceIn(50, 200).toFloat()
                         },
+                        onValueChangeFinished = { onPageTextZoomChange(zoomDrag.toInt()) },
                         valueRange = 50f..200f,
                         steps = 14
                     )
@@ -653,6 +687,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                 )
 
+                }
+            }
+
+            item(key = "privacy_section_2") {
+                GlassySettingsCard(
+                    title = "PRIVACY & SECURITY (CONT.)",
+                    icon = Icons.Default.Shield
+                ) {
                 // Strip Tracking Parameters
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -740,6 +782,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                 )
 
+                }
+            }
+
+            item(key = "privacy_section_3") {
+                GlassySettingsCard(
+                    title = "PRIVACY & SECURITY (CONT.)",
+                    icon = Icons.Default.Shield
+                ) {
                 // HTTPS Enforcement
                     Text(
                         text = "HTTPS Enforcement",
@@ -886,6 +936,36 @@ fun SettingsScreen(
             // item is prefetched/remeasured on the scroll path.
             mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
 
+            // Section: DIAGNOSTICS (freeze hunt: export, send file back)
+            item(key = "diagnostics_section") {
+                GlassySettingsCard(
+                    title = "DIAGNOSTICS",
+                    icon = Icons.Default.BugReport
+                ) {
+                    Text(
+                        text = "If Settings freezes or stutters: scroll Settings first, then tap " +
+                            "Export diagnostics and send the saved feather-diagnostics.json file. " +
+                            "It contains frame timings, per-section timings and main-thread stall " +
+                            "stack traces — no browsing data, no cookies, no tokens.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row {
+                        Button(onClick = { diagnosticsExportLauncher.launch("feather-diagnostics.json") }) {
+                            Text("Export diagnostics")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(onClick = {
+                            Diagnostics.clearStalls()
+                            android.widget.Toast.makeText(
+                                context, "Stall records cleared", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }) { Text("Clear stalls") }
+                    }
+                }
+            }
+
             // Section: ABOUT & ENGINE
             item(key = "about_section") {
                 GlassySettingsCard(
@@ -991,7 +1071,21 @@ private fun GlassySettingsCard(
     icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val composeStartNanos = remember { System.nanoTime() }
+    var timingRecorded by remember { mutableStateOf(false) }
+    SideEffect {
+        if (!timingRecorded) {
+            timingRecorded = true
+            Diagnostics.recordSection(
+                title, (System.nanoTime() - composeStartNanos) / 1_000_000, 0
+            )
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().onSizeChanged {
+            Diagnostics.recordSection(title, 0, it.height)
+        }
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
@@ -1024,7 +1118,6 @@ private fun GlassySettingsCard(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
-            shadowElevation = 2.dp,
             border = BorderStroke(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
