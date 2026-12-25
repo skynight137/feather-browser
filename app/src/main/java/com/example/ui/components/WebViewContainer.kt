@@ -945,13 +945,20 @@ fun WebViewContainer(
                     }
                 }
                 is WebViewAction.Reload -> {
-                    // reload() does not resend extra headers, so a sanitized/
-                    // upgraded page would lose Sec-GPC/DNT. Re-load GET pages
-                    // with headers; non-HTTP pages keep plain reload.
+                    // Re-load HTTP(S) pages with the current header set:
+                    // reload() resends the previous navigation's extra
+                    // headers, so turning privacy signals off would keep
+                    // sending Sec-GPC/DNT on the reload. An explicit
+                    // loadUrl with an empty header map clears them.
+                    // Non-HTTP pages keep plain reload.
                     val currentUrl = webView.url.orEmpty()
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
-                    if (headers.isNotEmpty()) {
-                        webView.loadUrl(currentUrl, headers)
+                    if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                        currentUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        webView.loadUrl(
+                            currentUrl,
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                        )
                     } else {
                         webView.reload()
                     }
@@ -1011,9 +1018,13 @@ fun WebViewContainer(
                         whitelistedDomains = currentWhitelistedDomains
                     )
                     val currentUrl = webView.url.orEmpty()
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
-                    if (headers.isNotEmpty()) {
-                        webView.loadUrl(currentUrl, headers)
+                    if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                        currentUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        webView.loadUrl(
+                            currentUrl,
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                        )
                     } else {
                         webView.reload()
                     }
@@ -1250,9 +1261,16 @@ fun WebViewContainer(
         val currentUrl = webView.url ?: return@LaunchedEffect
         if (requiresReload) {
             if (isActive) {
-                val headers = privacySignalHeaders(sendPrivacySignals, currentUrl)
-                if (headers.isNotEmpty()) {
-                    webView.loadUrl(currentUrl, headers)
+                if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                    currentUrl.startsWith("https://", ignoreCase = true)
+                ) {
+                    // Explicit header map (possibly empty) so disabling
+                    // privacy signals actually drops Sec-GPC/DNT instead
+                    // of reload() resending the old extra headers.
+                    webView.loadUrl(
+                        currentUrl,
+                        privacySignalHeaders(sendPrivacySignals, currentUrl)
+                    )
                 } else {
                     webView.reload()
                 }
