@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.browser.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +93,9 @@ fun SettingsScreen(
     val supportsMaterialYou = remember {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     }
+    // MCP state collected once here (audit stripped in the holder) so the
+    // MCP blocks below can be separate LazyColumn items.
+    val mcpHolder = rememberMcpSettingsHolder()
 
     Scaffold(
         topBar = {
@@ -809,16 +813,24 @@ fun SettingsScreen(
                 ) {
                     var isDefaultBrowser by remember { mutableStateOf(false) }
                     var roleAvailable by remember { mutableStateOf(false) }
-                    fun refreshRoleState() {
+                    val roleScope = rememberCoroutineScope()
+                    // RoleManager is a binder call into system_server; keep
+                    // it off the main thread so it cannot stall scroll when
+                    // this item is prefetched.
+                    suspend fun refreshRoleState() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                            roleAvailable = rm?.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) == true
-                            isDefaultBrowser = rm?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true
+                            val (available, held) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                (rm?.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) == true) to
+                                    (rm?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true)
+                            }
+                            roleAvailable = available
+                            isDefaultBrowser = held
                         }
                     }
                     val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                         contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-                    ) { refreshRoleState() }
+                    ) { roleScope.launch { refreshRoleState() } }
                     LaunchedEffect(Unit) { refreshRoleState() }
                     Text(
                         text = when {
@@ -834,9 +846,13 @@ fun SettingsScreen(
                         onClick = {
                             try {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roleAvailable && !isDefaultBrowser) {
-                                    val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                                    val intent = rm?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
-                                    if (intent != null) roleLauncher.launch(intent)
+                                    roleScope.launch {
+                                        val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                            rm?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
+                                        }
+                                        if (intent != null) roleLauncher.launch(intent)
+                                    }
                                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                     context.startActivity(
                                         android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
@@ -865,15 +881,10 @@ fun SettingsScreen(
                 }
             }
 
-            // Section: MCP SERVER
-            item(key = "mcp_section") {
-                GlassySettingsCard(
-                    title = "MCP SERVER",
-                    icon = Icons.Default.Terminal
-                ) {
-                    McpSettingsSection()
-                }
-            }
+            // Section: MCP SERVER — separate LazyColumn items (intro /
+            // pairing / opt-ins / scope / audit) so no single multi-screen
+            // item is prefetched/remeasured on the scroll path.
+            mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
 
             // Section: ABOUT & ENGINE
             item(key = "about_section") {

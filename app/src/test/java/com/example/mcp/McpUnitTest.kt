@@ -114,4 +114,24 @@ class McpUnitTest {
         assertEquals(400, status)
         assertTrue(parseBody!!.contains("-32700"))
     }
+
+    @Test
+    fun auditWritesAreCoalescedOffCallerThread() {
+        // Hammer: 50 audit calls must not synchronously emit state/prefs
+        // per call; one debounced flush lands them newest-first.
+        val marker = "coalesce-probe-${System.nanoTime()}"
+        repeat(50) { McpSettings.audit("$marker-$it") }
+        assertTrue(
+            "audit must not flush synchronously on caller thread",
+            McpSettings.state.value.audit.none { it.contains(marker) }
+        )
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline &&
+            McpSettings.state.value.audit.count { it.contains(marker) } < 50
+        ) Thread.sleep(50)
+        val landed = McpSettings.state.value.audit.filter { it.contains(marker) }
+        assertEquals(50, landed.size)
+        assertTrue(landed.first().endsWith("$marker-49"))
+        assertTrue(landed.last().endsWith("$marker-0"))
+    }
 }
