@@ -64,9 +64,9 @@
 
   function render(cookies, format) {
     if (format === 'text') {
-      return cookies.map((c) => c.name + '=' + c.value).join('; ');
+      return cookies.map((c) => c.name + '=' + c.value).join(';');
     }
-    return JSON.stringify(cookies, null, 2);
+    return JSON.stringify(cookies, null, 4);
   }
 
   function notify(text) {

@@ -166,10 +166,9 @@ shape: export produces Cookie-Editor JSON (a bare array of
 expirationDate, storeId}` objects; unknown attributes are `null`, domain
 defaults to the current host, path to `/`, `session`/`hostOnly` to `true`)
 or Header String text (`name=value; name2=value2`), to clipboard or a
-webhook. Import accepts Cookie-Editor JSON, Netscape `cookies.txt`
-(including `#HttpOnly_` lines), Header String, and the older Feather
-wrapper object, for the current site only, with a names-only confirmation
-before anything is set.
+webhook. Import accepts Cookie-Editor JSON, Header String, and the older
+Feather wrapper object, for the current site only, with a names-only
+confirmation before anything is set.
 
 ---
 
