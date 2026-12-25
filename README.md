@@ -248,6 +248,27 @@ For Google Play, build an Android App Bundle instead:
 
 ---
 
+## 📦 Install & Updates (Obtainium)
+
+Sky releases are published on GitHub with stable naming — every release is
+tagged `vX.Y.Z` (never a pre-release) and ships exactly one APK asset,
+`Sky-Browser-vX.Y.Z.apk`, plus its `.sha256`. That makes the repo
+[Obtainium](https://github.com/ImranR98/Obtainium)-ready:
+
+1. Install Obtainium, tap **Add App**.
+2. Source: **GitHub**, URL: `https://github.com/skynight137/sky-browser`
+3. Under **Additional Options**, set the APK filter regex to
+   `Sky-Browser-v.*\.apk` so the `.sha256` asset is ignored.
+4. Tap **Add**, then install. Obtainium will notify on each new release;
+   updates install in place (same package `com.sky.browser`, same signing
+   certificate, monotonically increasing versionCode).
+
+No Obtainium? Download `Sky-Browser-vX.Y.Z.apk` from
+[Releases](https://github.com/skynight137/sky-browser/releases) and verify
+it against the matching `.sha256` file before installing.
+
+---
+
 ## 🔑 Release Signing & Seamless In-Place Updates
 
 ### Why Android Shows "App Not Installed" or Google Play Protect Warnings

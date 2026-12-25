@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "rebrand/sky" ]
   push:
-    branches: [ "main" ]
+    branches: [ "main", "rebrand/sky" ]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,15 @@ jobs:
 
       - name: Lint
         run: ./gradlew :app:lintDebug --stacktrace
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace

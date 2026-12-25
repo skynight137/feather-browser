@@ -60,7 +60,6 @@ keystore_base64.txt
 .env.local
 .env.*.local
 my-upload-key.jks
-google-services.json
 .build-outputs/
 
 # External native build folder generated in Android Studio 2.2 and later

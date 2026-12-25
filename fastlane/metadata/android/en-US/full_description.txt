@@ -1,0 +1,10 @@
+Sky Browser is an ultra-lightweight (~2 MB) Android browser built with Kotlin and Jetpack Compose Material 3, based on Feather Browser by aanneion (MIT).
+
+* Isolated browsing profiles — separate tabs, bookmarks, history, downloads, cookies, and site storage per profile (WebKit Profile isolation on WebView 122+), each with its own user-agent/fingerprint preset, ad-blocking, third-party-cookie, background-play, proxy, and WebRTC settings.
+* Built-in ad & tracker blocker, URL tracking-parameter sanitizer, Global Privacy Control, and cookie-banner auto-decline.
+* Tampermonkey-style user scripts with a grant-gated native GM_cookie API (including HttpOnly cookies) — export/import cookies in JSON, text, or Netscape format.
+* MCP server (opt-in, token-paired): let an AI client list/open tabs, navigate, read page text/HTML, screenshot, evaluate JS, switch profiles, and manage cookies — evaluate_js and cookies are separate opt-ins, private tabs are excluded, and every call is audit-logged to an exportable file.
+* Background media playback with lock-screen MediaSession controls, desktop site mode, reader mode with TTS, offline .mht archiving, QR code, save-as-PDF, and multi-engine search with !bang shortcuts.
+* Zero telemetry: no analytics, no tracking, everything stays on device.
+
+Sky uses package com.sky.browser and is distributed via GitHub Releases (Obtainium-ready). F-Droid metadata lives in fastlane/ in this repo; see docs/FDROID.md for build/submission notes.
