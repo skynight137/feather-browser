@@ -43,7 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.browser.BrowserProfile
+import com.example.data.model.BrowserProfile
 import com.example.mcp.McpRegistry
 import com.example.mcp.McpService
 import com.example.mcp.McpSettings
