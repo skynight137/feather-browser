@@ -1442,6 +1442,7 @@ fun WebViewContainer(
                     PersistentWebView(webThemeContext).apply {
                         // Must happen before the first navigation / JavaScript evaluation.
                         WebViewProfileManager.applyToWebView(this, effectiveProfileId)
+                        com.example.mcp.McpRegistry.registerTab(tabId, effectiveProfileId, isPrivate, this)
                         this.isAddressBarEditing = isAddressBarEditing
                         this.onDismissAddressBar = onDismissAddressBar
                         allowBackgroundPlayback = enableBackgroundPlay
@@ -2574,6 +2575,7 @@ fun WebViewContainer(
                     }
                 },
                 onRelease = { oldWebView ->
+                    com.example.mcp.McpRegistry.unregisterTab(tabId, oldWebView)
                     // The WebView is recreated whenever the browser theme flips (key above).
                     // Destroy the replaced instance so the old renderer is not leaked; the
                     // current instance is torn down by the tab-close cleanup instead.

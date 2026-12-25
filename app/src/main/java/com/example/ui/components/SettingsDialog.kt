@@ -865,6 +865,16 @@ fun SettingsScreen(
                 }
             }
 
+            // Section: MCP SERVER
+            item(key = "mcp_section") {
+                GlassySettingsCard(
+                    title = "MCP SERVER",
+                    icon = Icons.Default.Terminal
+                ) {
+                    McpSettingsSection()
+                }
+            }
+
             // Section: ABOUT & ENGINE
             item(key = "about_section") {
                 GlassySettingsCard(

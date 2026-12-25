@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.mcp.McpRegistry.registerViewModel(viewModel)
+        com.example.mcp.McpService.sync(this)
         enableEdgeToEdge()
         enableHighRefreshRate()
 

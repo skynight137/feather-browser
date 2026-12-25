@@ -2767,6 +2767,57 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // ---- MCP server helpers (called on the main thread by McpTools) ----
+
+    /** Opens a tab in [profileId] (must be the current profile) and returns its id. */
+    fun mcpOpenTab(url: String, profileId: String): String {
+        val tabId = UUID.randomUUID().toString()
+        val cleanUrl = UrlSanitizer.sanitize(url, stripTrackingParams.value)
+        val tab = BrowserTab(
+            id = tabId,
+            profileId = profileId,
+            url = cleanUrl,
+            title = if (cleanUrl.isBlank()) "New Tab" else cleanUrl,
+            isPrivate = false
+        )
+        viewModelScope.launch { repository.saveTab(tab) }
+        activateTab(tab, autoDismiss = false)
+        return tabId
+    }
+
+    fun mcpNavigate(tabId: String, url: String) {
+        val parsed = UrlSanitizer.sanitize(
+            UrlUtils.parseInputToUrl(url, searchEngine.value), stripTrackingParams.value
+        )
+        if (parsed.isBlank()) return
+        if (_activeTabId.value != tabId) selectTab(tabId, autoDismiss = false)
+        _activeTabState.update {
+            if (it?.id == tabId) it.copy(url = parsed, isLoading = true, progress = 10) else it
+        }
+        viewModelScope.launch {
+            _webViewActionEvent.emit(WebViewAction.LoadUrl(parsed, targetTabId = tabId))
+            currentTabs.value.find { it.id == tabId }?.let {
+                repository.saveTab(it.copy(url = parsed))
+            }
+        }
+    }
+
+    fun mcpTabAction(tabId: String, action: String) {
+        if (_activeTabId.value != tabId) selectTab(tabId, autoDismiss = false)
+        viewModelScope.launch {
+            _webViewActionEvent.emit(
+                when (action) {
+                    "reload" -> WebViewAction.Reload(targetTabId = tabId)
+                    "back" -> WebViewAction.GoBack(targetTabId = tabId)
+                    else -> WebViewAction.GoForward(targetTabId = tabId)
+                }
+            )
+        }
+    }
+
+    /** True when [profileId] needs device auth and is not unlocked. MCP never bypasses it. */
+    fun mcpProfileLocked(profileId: String): Boolean = isProfileLocked(profileId)
+
     // Sheets management
     fun openSheet(sheet: ActiveSheet) {
         setBarsVisible(true)
