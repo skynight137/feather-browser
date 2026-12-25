@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🌐 Sky Browser for Android
+<img src="docs/assets/sky-logo.png" alt="Sky Browser logo" width="128" />
+
+# Sky Browser for Android
 
 <p align="center">
   <strong>An ultra-lightweight Android browser with isolated browsing profiles, privacy controls, and customizable web identities.</strong>
@@ -28,7 +30,7 @@
 
 Sky is a rebranded fork of [Feather Browser](https://github.com/aanneion/feather_browser) by aanneion (MIT), extended with Tampermonkey-style user scripts, a native `GM_cookie` API, and an MCP server.
 
-> **Migrating from Feather:** Sky uses a new package name (`com.sky.browser`), so it installs as a clean, separate app — Feather profiles, cookies, bookmarks, and settings do **not** carry over. Export cookies/bookmarks from Feather first, then import them in Sky.
+> **Migrating from the predecessor app:** Sky uses a new package name (`com.sky.browser`), so it installs as a clean, separate app — old profiles, cookies, bookmarks, and settings do **not** carry over. Export cookies/bookmarks from the old app first, then import them in Sky.
 
 Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Sky delivers dynamic Material You theming, instant cold starts, and buttery-smooth 120Hz scrolling.
 

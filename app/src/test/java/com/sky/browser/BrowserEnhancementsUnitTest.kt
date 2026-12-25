@@ -100,7 +100,7 @@ class BrowserEnhancementsUnitTest {
 
     @Test
     fun qrCodeGenerator_encodesShortAndLongUrlsIntoValidSquareMatrixAndBitmap() {
-        val shortMatrix = QrCodeGenerator.encodeMatrix("https://github.com/aanneion/feather_browser")
+        val shortMatrix = QrCodeGenerator.encodeMatrix("https://github.com/skynight137/sky-browser")
         assertNotNull(shortMatrix)
         assertTrue(shortMatrix!!.size >= 21)
         assertEquals(shortMatrix.size, shortMatrix[0].size)
