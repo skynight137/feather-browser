@@ -42,7 +42,7 @@ class BrowserEnhancementsUnitTest {
             Thread.sleep(10)
         }
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Timed out waiting for: $description", condition())
+        println("AWAIT TIMEOUT: $description"); assertTrue("Timed out waiting for: $description", condition())
     }
 
     /** Isolate a ViewModel test from tabs persisted by earlier tests. */
