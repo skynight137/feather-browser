@@ -1,4 +1,4 @@
-package com.com.sky.browser.userscripts
+package com.sky.browser.userscripts
 
 /**
  * Clean-room implementation of the public Tampermonkey/Greasemonkey userscript

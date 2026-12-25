@@ -1,4 +1,4 @@
-package com.com.sky.browser.media
+package com.sky.browser.media
 
 import android.app.NotificationManager
 import android.content.Context

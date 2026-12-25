@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.theme
+package com.sky.browser.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

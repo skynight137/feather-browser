@@ -1,4 +1,4 @@
-package com.com.sky.browser.browser
+package com.sky.browser.browser
 
 /**
  * Built-in fingerprint presets that profile identities can impersonate.

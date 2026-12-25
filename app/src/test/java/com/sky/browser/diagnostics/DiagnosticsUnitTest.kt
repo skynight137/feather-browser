@@ -1,4 +1,4 @@
-package com.com.sky.browser.diagnostics
+package com.sky.browser.diagnostics
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

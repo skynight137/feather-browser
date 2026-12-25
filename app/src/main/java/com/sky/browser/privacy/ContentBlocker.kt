@@ -1,8 +1,8 @@
-package com.com.sky.browser.privacy
+package com.sky.browser.privacy
 
 import android.net.Uri
 import android.webkit.WebResourceResponse
-import com.com.sky.browser.data.BrowserPreferences
+import com.sky.browser.data.BrowserPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

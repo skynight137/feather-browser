@@ -1,4 +1,4 @@
-package com.com.sky.browser.userscripts
+package com.sky.browser.userscripts
 
 /**
  * Cookie header helpers for GM_cookie.

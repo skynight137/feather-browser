@@ -1,13 +1,13 @@
-package com.com.sky.browser.mcp
+package com.sky.browser.mcp
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import com.com.sky.browser.browser.BrowserViewModel
-import com.com.sky.browser.privacy.WebViewProfileManager
-import com.com.sky.browser.userscripts.UserScriptCookies
+import com.sky.browser.browser.BrowserViewModel
+import com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.userscripts.UserScriptCookies
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream

@@ -2,10 +2,10 @@ package com.sky.browser
 
 import android.app.Application
 import android.system.Os
-import com.com.sky.browser.browser.DeviceUtils
-import com.com.sky.browser.media.MediaPlaybackService
-import com.com.sky.browser.privacy.WebViewProfileManager
-import com.com.sky.browser.userscripts.UserScriptManager
+import com.sky.browser.browser.DeviceUtils
+import com.sky.browser.media.MediaPlaybackService
+import com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.userscripts.UserScriptManager
 import java.io.File
 
 class BrowserApplication : Application() {

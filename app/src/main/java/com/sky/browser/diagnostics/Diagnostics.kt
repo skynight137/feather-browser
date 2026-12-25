@@ -1,4 +1,4 @@
-package com.com.sky.browser.diagnostics
+package com.sky.browser.diagnostics
 
 import android.content.Context
 import android.os.Build
@@ -6,7 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
 import android.webkit.WebView
-import com.com.sky.browser.BuildConfig
+import com.sky.browser.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

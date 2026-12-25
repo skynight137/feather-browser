@@ -1,7 +1,7 @@
 package com.sky.browser
 
 import android.net.Uri
-import com.com.sky.browser.privacy.ContentBlocker
+import com.sky.browser.privacy.ContentBlocker
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith

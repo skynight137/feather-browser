@@ -1,4 +1,4 @@
-package com.com.sky.browser.userscripts
+package com.sky.browser.userscripts
 
 import android.app.Activity
 import android.app.NotificationChannel
@@ -18,11 +18,11 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import com.com.sky.browser.data.AppDatabase
-import com.com.sky.browser.data.dao.UserScriptDao
-import com.com.sky.browser.data.model.UserScriptEntity
-import com.com.sky.browser.data.model.UserScriptValueEntity
-import com.com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.data.AppDatabase
+import com.sky.browser.data.dao.UserScriptDao
+import com.sky.browser.data.model.UserScriptEntity
+import com.sky.browser.data.model.UserScriptValueEntity
+import com.sky.browser.privacy.WebViewProfileManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

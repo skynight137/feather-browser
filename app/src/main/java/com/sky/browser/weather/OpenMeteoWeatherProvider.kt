@@ -1,6 +1,6 @@
-package com.com.sky.browser.weather
+package com.sky.browser.weather
 
-import com.com.sky.browser.privacy.ProfileProxyManager
+import com.sky.browser.privacy.ProfileProxyManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject

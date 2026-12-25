@@ -1,4 +1,4 @@
-package com.com.sky.browser.browser
+package com.sky.browser.browser
 
 import android.net.Uri
 import java.net.IDN

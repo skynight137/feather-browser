@@ -1,6 +1,6 @@
-package com.com.sky.browser.data
+package com.sky.browser.data
 
-import com.com.sky.browser.data.model.Bookmark
+import com.sky.browser.data.model.Bookmark
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.regex.Pattern

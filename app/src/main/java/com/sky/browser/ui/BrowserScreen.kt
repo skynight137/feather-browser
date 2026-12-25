@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui
+package com.sky.browser.ui
 
 import android.app.Activity
 import android.app.KeyguardManager
@@ -24,10 +24,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.com.sky.browser.browser.*
-import com.com.sky.browser.data.model.*
-import com.com.sky.browser.media.MediaSessionManager
-import com.com.sky.browser.ui.components.*
+import com.sky.browser.browser.*
+import com.sky.browser.data.model.*
+import com.sky.browser.media.MediaSessionManager
+import com.sky.browser.ui.components.*
 import kotlinx.coroutines.delay
 
 @Composable

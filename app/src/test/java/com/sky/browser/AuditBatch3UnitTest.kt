@@ -1,8 +1,8 @@
 package com.sky.browser
 
-import com.com.sky.browser.browser.HttpsMode
-import com.com.sky.browser.browser.UrlUtils
-import com.com.sky.browser.ui.components.QrCodeGenerator
+import com.sky.browser.browser.HttpsMode
+import com.sky.browser.browser.UrlUtils
+import com.sky.browser.ui.components.QrCodeGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

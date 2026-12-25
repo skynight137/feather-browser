@@ -1,4 +1,4 @@
-package com.com.sky.browser.data
+package com.sky.browser.data
 
 import android.content.Context
 import androidx.room.Database
@@ -6,8 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.com.sky.browser.data.dao.*
-import com.com.sky.browser.data.model.*
+import com.sky.browser.data.dao.*
+import com.sky.browser.data.model.*
 
 @Database(
     entities = [

@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -23,8 +23,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.ui.theme.*
-import com.com.sky.browser.weather.*
+import com.sky.browser.ui.theme.*
+import com.sky.browser.weather.*
 import kotlin.math.roundToInt
 
 @Composable

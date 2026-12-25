@@ -1,4 +1,4 @@
-package com.com.sky.browser.weather
+package com.sky.browser.weather
 
 interface IpLocationProvider {
     suspend fun getLocation(): IpLocation?

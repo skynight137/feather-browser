@@ -1,8 +1,8 @@
-package com.com.sky.browser.mcp
+package com.sky.browser.mcp
 
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import com.com.sky.browser.browser.BrowserViewModel
+import com.sky.browser.browser.BrowserViewModel
 import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap

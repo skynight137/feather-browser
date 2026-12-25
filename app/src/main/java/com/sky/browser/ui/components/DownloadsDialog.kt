@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.DownloadProgressInfo
-import com.com.sky.browser.data.model.DownloadItem
+import com.sky.browser.browser.DownloadProgressInfo
+import com.sky.browser.data.model.DownloadItem
 import java.text.SimpleDateFormat
 import java.util.*
 

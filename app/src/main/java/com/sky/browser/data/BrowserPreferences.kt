@@ -1,13 +1,13 @@
-package com.com.sky.browser.data
+package com.sky.browser.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.com.sky.browser.browser.AppThemeMode
-import com.com.sky.browser.browser.DownloadProvider
-import com.com.sky.browser.browser.HttpsMode
-import com.com.sky.browser.browser.NewTabStyle
-import com.com.sky.browser.browser.ReaderTheme
-import com.com.sky.browser.browser.SearchEngine
+import com.sky.browser.browser.AppThemeMode
+import com.sky.browser.browser.DownloadProvider
+import com.sky.browser.browser.HttpsMode
+import com.sky.browser.browser.NewTabStyle
+import com.sky.browser.browser.ReaderTheme
+import com.sky.browser.browser.SearchEngine
 
 class BrowserPreferences(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

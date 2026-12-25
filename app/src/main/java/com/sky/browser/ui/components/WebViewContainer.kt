@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.app.Activity
 import android.content.ContextWrapper
@@ -23,19 +23,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import com.com.sky.browser.R
-import com.com.sky.browser.browser.BrowserViewModel
-import com.com.sky.browser.browser.FingerprintPreset
-import com.com.sky.browser.browser.WebViewAction
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.privacy.ContentBlocker
-import com.com.sky.browser.privacy.FingerprintScriptGenerator
-import com.com.sky.browser.privacy.UrlSanitizer
-import com.com.sky.browser.privacy.WebViewProfileManager
-import com.com.sky.browser.privacy.YouTubeAdBlocker
-import com.com.sky.browser.media.MediaControlAction
-import com.com.sky.browser.media.MediaSessionManager
-import com.com.sky.browser.media.BrowserPlaybackState
+import com.sky.browser.R
+import com.sky.browser.browser.BrowserViewModel
+import com.sky.browser.browser.FingerprintPreset
+import com.sky.browser.browser.WebViewAction
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.privacy.ContentBlocker
+import com.sky.browser.privacy.FingerprintScriptGenerator
+import com.sky.browser.privacy.UrlSanitizer
+import com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.privacy.YouTubeAdBlocker
+import com.sky.browser.media.MediaControlAction
+import com.sky.browser.media.MediaSessionManager
+import com.sky.browser.media.BrowserPlaybackState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import android.content.Context
@@ -45,12 +45,12 @@ import android.os.Looper
 import android.os.Message
 import android.view.HapticFeedbackConstants
 import androidx.webkit.WebViewCompat
-import com.com.sky.browser.browser.ContextMenuData
-import com.com.sky.browser.browser.ContextMenuType
-import com.com.sky.browser.browser.HttpsMode
-import com.com.sky.browser.userscripts.SkyUserScriptBridge
-import com.com.sky.browser.userscripts.UserScriptEngine
-import com.com.sky.browser.userscripts.UserScriptManager
+import com.sky.browser.browser.ContextMenuData
+import com.sky.browser.browser.ContextMenuType
+import com.sky.browser.browser.HttpsMode
+import com.sky.browser.userscripts.SkyUserScriptBridge
+import com.sky.browser.userscripts.UserScriptEngine
+import com.sky.browser.userscripts.UserScriptManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val DESKTOP_USER_AGENT =

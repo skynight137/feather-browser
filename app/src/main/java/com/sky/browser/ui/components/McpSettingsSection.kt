@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -42,10 +42,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.mcp.McpRegistry
-import com.com.sky.browser.mcp.McpService
-import com.com.sky.browser.mcp.McpSettings
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.mcp.McpRegistry
+import com.sky.browser.mcp.McpService
+import com.sky.browser.mcp.McpSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch

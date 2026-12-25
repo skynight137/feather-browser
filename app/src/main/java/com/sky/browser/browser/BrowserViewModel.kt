@@ -1,4 +1,4 @@
-package com.com.sky.browser.browser
+package com.sky.browser.browser
 
 import android.app.Application
 import android.app.DownloadManager
@@ -16,18 +16,18 @@ import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.com.sky.browser.data.AppDatabase
-import com.com.sky.browser.data.BrowserPreferences
-import com.com.sky.browser.data.BookmarkExportHelper
-import com.com.sky.browser.data.BrowserRepository
-import com.com.sky.browser.data.model.*
-import com.com.sky.browser.privacy.ContentBlocker
-import com.com.sky.browser.privacy.PrivacyManager
-import com.com.sky.browser.privacy.ProfileProxyManager
-import com.com.sky.browser.privacy.UrlSanitizer
-import com.com.sky.browser.privacy.WebViewProfileManager
-import com.com.sky.browser.weather.WeatherRepository
-import com.com.sky.browser.weather.WeatherUiState
+import com.sky.browser.data.AppDatabase
+import com.sky.browser.data.BrowserPreferences
+import com.sky.browser.data.BookmarkExportHelper
+import com.sky.browser.data.BrowserRepository
+import com.sky.browser.data.model.*
+import com.sky.browser.privacy.ContentBlocker
+import com.sky.browser.privacy.PrivacyManager
+import com.sky.browser.privacy.ProfileProxyManager
+import com.sky.browser.privacy.UrlSanitizer
+import com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.weather.WeatherRepository
+import com.sky.browser.weather.WeatherUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay

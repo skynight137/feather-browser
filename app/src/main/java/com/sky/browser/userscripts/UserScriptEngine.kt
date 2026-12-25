@@ -1,4 +1,4 @@
-package com.com.sky.browser.userscripts
+package com.sky.browser.userscripts
 
 /** A script ready for injection, with its dependencies already fetched. */
 data class PreparedUserScript(

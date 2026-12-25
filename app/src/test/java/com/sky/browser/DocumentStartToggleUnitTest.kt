@@ -1,8 +1,8 @@
 package com.sky.browser
 
-import com.com.sky.browser.browser.FingerprintPreset
-import com.com.sky.browser.ui.components.DocumentStartConfig
-import com.com.sky.browser.ui.components.documentStartChangeRequiresReload
+import com.sky.browser.browser.FingerprintPreset
+import com.sky.browser.ui.components.DocumentStartConfig
+import com.sky.browser.ui.components.documentStartChangeRequiresReload
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

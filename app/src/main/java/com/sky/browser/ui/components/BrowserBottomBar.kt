@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -27,10 +27,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.ui.theme.SkyDimensions
-import com.com.sky.browser.ui.theme.SkyShapes
-import com.com.sky.browser.ui.theme.PrivateModePurple
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.ui.theme.SkyDimensions
+import com.sky.browser.ui.theme.SkyShapes
+import com.sky.browser.ui.theme.PrivateModePurple
 
 @Composable
 fun BrowserBottomBar(

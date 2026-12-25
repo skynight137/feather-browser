@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor

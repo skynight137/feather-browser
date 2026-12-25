@@ -1,4 +1,4 @@
-package com.com.sky.browser.privacy
+package com.sky.browser.privacy
 
 import android.app.DownloadManager
 import android.content.ContentUris
@@ -7,8 +7,8 @@ import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.com.sky.browser.browser.FaviconLoader
-import com.com.sky.browser.data.AppDatabase
+import com.sky.browser.browser.FaviconLoader
+import com.sky.browser.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

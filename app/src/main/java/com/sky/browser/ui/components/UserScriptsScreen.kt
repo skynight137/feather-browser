@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -21,10 +21,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.com.sky.browser.data.model.UserScriptEntity
-import com.com.sky.browser.userscripts.UserScriptManager
-import com.com.sky.browser.userscripts.UserScriptMetadata
-import com.com.sky.browser.userscripts.UserScriptMetadataParser
+import com.sky.browser.data.model.UserScriptEntity
+import com.sky.browser.userscripts.UserScriptManager
+import com.sky.browser.userscripts.UserScriptMetadata
+import com.sky.browser.userscripts.UserScriptMetadataParser
 import kotlinx.coroutines.launch
 
 private const val NEW_SCRIPT_TEMPLATE = """// ==UserScript==

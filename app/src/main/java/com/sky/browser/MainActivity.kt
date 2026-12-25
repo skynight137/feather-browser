@@ -17,10 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.com.sky.browser.browser.BrowserViewModel
-import com.com.sky.browser.media.MediaSessionManager
-import com.com.sky.browser.ui.BrowserScreen
-import com.com.sky.browser.ui.theme.MyApplicationTheme
+import com.sky.browser.browser.BrowserViewModel
+import com.sky.browser.media.MediaSessionManager
+import com.sky.browser.ui.BrowserScreen
+import com.sky.browser.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
 

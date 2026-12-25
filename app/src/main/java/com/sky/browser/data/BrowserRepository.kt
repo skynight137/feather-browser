@@ -1,10 +1,10 @@
-package com.com.sky.browser.data
+package com.sky.browser.data
 
 import android.app.DownloadManager
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
-import com.com.sky.browser.data.model.*
+import com.sky.browser.data.model.*
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

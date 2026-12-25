@@ -1,4 +1,4 @@
-package com.com.sky.browser.weather
+package com.sky.browser.weather
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow

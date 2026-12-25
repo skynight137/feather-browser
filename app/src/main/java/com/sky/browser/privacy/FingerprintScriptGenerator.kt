@@ -1,7 +1,7 @@
-package com.com.sky.browser.privacy
+package com.sky.browser.privacy
 
-import com.com.sky.browser.browser.FingerprintPreset
-import com.com.sky.browser.browser.UserAgentIdentity
+import com.sky.browser.browser.FingerprintPreset
+import com.sky.browser.browser.UserAgentIdentity
 
 object FingerprintScriptGenerator {
 

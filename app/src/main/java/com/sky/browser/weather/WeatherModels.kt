@@ -1,4 +1,4 @@
-package com.com.sky.browser.weather
+package com.sky.browser.weather
 
 enum class WeatherIcon {
     CLEAR_DAY,

@@ -1,12 +1,12 @@
 package com.sky.browser
 
-import com.com.sky.browser.browser.OmniboxBangs
-import com.com.sky.browser.browser.SearchEngine
-import com.com.sky.browser.browser.SearchSuggestionService
-import com.com.sky.browser.browser.UrlUtils
-import com.com.sky.browser.data.BookmarkExportHelper
-import com.com.sky.browser.data.model.Bookmark
-import com.com.sky.browser.privacy.UrlSanitizer
+import com.sky.browser.browser.OmniboxBangs
+import com.sky.browser.browser.SearchEngine
+import com.sky.browser.browser.SearchSuggestionService
+import com.sky.browser.browser.UrlUtils
+import com.sky.browser.data.BookmarkExportHelper
+import com.sky.browser.data.model.Bookmark
+import com.sky.browser.privacy.UrlSanitizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

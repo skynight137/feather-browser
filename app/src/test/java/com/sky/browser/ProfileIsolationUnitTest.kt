@@ -1,8 +1,8 @@
 package com.sky.browser
 
-import com.com.sky.browser.browser.FingerprintPreset
-import com.com.sky.browser.privacy.FingerprintScriptGenerator
-import com.com.sky.browser.privacy.ProfileProxyManager
+import com.sky.browser.browser.FingerprintPreset
+import com.sky.browser.privacy.FingerprintScriptGenerator
+import com.sky.browser.privacy.ProfileProxyManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

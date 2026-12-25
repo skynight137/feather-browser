@@ -1,4 +1,4 @@
-package com.com.sky.browser.mcp
+package com.sky.browser.mcp
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,8 +12,8 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.com.sky.browser.MainActivity
-import com.com.sky.browser.R
+import com.sky.browser.MainActivity
+import com.sky.browser.R
 
 /**
  * Foreground service that owns the MCP listener. Running it is the visible

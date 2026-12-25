@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.com.sky.browser.browser.rememberFavicon
+import com.sky.browser.browser.rememberFavicon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -35,13 +35,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.R
-import com.com.sky.browser.browser.QuickShortcutItem
-import com.com.sky.browser.browser.SearchEngine
-import com.com.sky.browser.data.model.Bookmark
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.privacy.ContentBlocker
-import com.com.sky.browser.weather.WeatherUiState
+import com.sky.browser.R
+import com.sky.browser.browser.QuickShortcutItem
+import com.sky.browser.browser.SearchEngine
+import com.sky.browser.data.model.Bookmark
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.privacy.ContentBlocker
+import com.sky.browser.weather.WeatherUiState
 import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)

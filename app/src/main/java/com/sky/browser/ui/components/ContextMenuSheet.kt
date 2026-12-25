@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,9 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.ContextMenuData
-import com.com.sky.browser.browser.ContextMenuType
-import com.com.sky.browser.browser.UrlUtils
+import com.sky.browser.browser.ContextMenuData
+import com.sky.browser.browser.ContextMenuType
+import com.sky.browser.browser.UrlUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

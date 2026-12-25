@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.theme
+package com.sky.browser.ui.theme
 
 import android.app.Activity
 import android.os.Build
@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import com.com.sky.browser.browser.AppThemeMode
+import com.sky.browser.browser.AppThemeMode
 
 private val LightColorScheme = lightColorScheme(
     primary = PrimaryIndigo,

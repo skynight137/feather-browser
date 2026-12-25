@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,9 +17,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.ActiveTabState
-import com.com.sky.browser.browser.UrlUtils
-import com.com.sky.browser.privacy.ContentBlocker
+import com.sky.browser.browser.ActiveTabState
+import com.sky.browser.browser.UrlUtils
+import com.sky.browser.privacy.ContentBlocker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

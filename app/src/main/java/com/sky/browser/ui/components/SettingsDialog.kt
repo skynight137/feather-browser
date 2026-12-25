@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.os.Build
 import android.webkit.WebView
@@ -32,10 +32,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.*
+import com.sky.browser.browser.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
-import com.com.sky.browser.diagnostics.Diagnostics
+import com.sky.browser.diagnostics.Diagnostics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

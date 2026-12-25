@@ -1,7 +1,7 @@
-package com.com.sky.browser.data.dao
+package com.sky.browser.data.dao
 
 import androidx.room.*
-import com.com.sky.browser.data.model.*
+import com.sky.browser.data.model.*
 import kotlinx.coroutines.flow.Flow
 
 @Dao

@@ -1,4 +1,4 @@
-package com.com.sky.browser.mcp
+package com.sky.browser.mcp
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

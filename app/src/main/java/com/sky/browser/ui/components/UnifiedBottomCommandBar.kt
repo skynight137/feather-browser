@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -57,11 +57,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.*
-import com.com.sky.browser.data.model.Bookmark
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.data.model.HistoryItem
-import com.com.sky.browser.ui.theme.PrivateModePurple
+import com.sky.browser.browser.*
+import com.sky.browser.data.model.Bookmark
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.data.model.HistoryItem
+import com.sky.browser.ui.theme.PrivateModePurple
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow

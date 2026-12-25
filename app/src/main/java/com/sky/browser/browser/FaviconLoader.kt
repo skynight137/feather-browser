@@ -1,11 +1,11 @@
-package com.com.sky.browser.browser
+package com.sky.browser.browser
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.com.sky.browser.privacy.ProfileProxyManager
+import com.sky.browser.privacy.ProfileProxyManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

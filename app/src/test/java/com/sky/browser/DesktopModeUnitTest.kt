@@ -1,6 +1,6 @@
 package com.sky.browser
 
-import com.com.sky.browser.ui.components.desktopUserAgent
+import com.sky.browser.ui.components.desktopUserAgent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

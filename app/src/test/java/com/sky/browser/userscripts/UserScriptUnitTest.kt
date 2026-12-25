@@ -1,4 +1,4 @@
-package com.com.sky.browser.userscripts
+package com.sky.browser.userscripts
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

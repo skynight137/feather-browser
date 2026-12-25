@@ -1,4 +1,4 @@
-package com.com.sky.browser.media
+package com.sky.browser.media
 
 import android.app.*
 import android.content.BroadcastReceiver
@@ -18,8 +18,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
-import com.com.sky.browser.MainActivity
-import com.com.sky.browser.R
+import com.sky.browser.MainActivity
+import com.sky.browser.R
 import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,9 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.UrlUtils
-import com.com.sky.browser.data.BookmarkExportHelper
-import com.com.sky.browser.data.model.Bookmark
+import com.sky.browser.browser.UrlUtils
+import com.sky.browser.data.BookmarkExportHelper
+import com.sky.browser.data.model.Bookmark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow

@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,10 +34,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.com.sky.browser.browser.UrlUtils
-import com.com.sky.browser.browser.rememberFavicon
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.data.model.BrowserTab
+import com.sky.browser.browser.UrlUtils
+import com.sky.browser.browser.rememberFavicon
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.data.model.BrowserTab
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

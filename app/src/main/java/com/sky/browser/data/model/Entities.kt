@@ -1,4 +1,4 @@
-package com.com.sky.browser.data.model
+package com.sky.browser.data.model
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity

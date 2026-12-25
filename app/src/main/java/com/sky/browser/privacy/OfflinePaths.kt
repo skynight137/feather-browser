@@ -1,4 +1,4 @@
-package com.com.sky.browser.privacy
+package com.sky.browser.privacy
 
 import java.io.File
 import java.net.URI

@@ -1,4 +1,4 @@
-package com.com.sky.browser.ui.components
+package com.sky.browser.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,10 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.com.sky.browser.browser.FingerprintPreset
-import com.com.sky.browser.data.model.BrowserProfile
-import com.com.sky.browser.privacy.ProfileProxyManager
-import com.com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.browser.FingerprintPreset
+import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.privacy.ProfileProxyManager
+import com.sky.browser.privacy.WebViewProfileManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

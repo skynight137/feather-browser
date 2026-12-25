@@ -1,4 +1,4 @@
-package com.com.sky.browser.browser
+package com.sky.browser.browser
 
 /**
  * One consistent browser identity derived from a fingerprint preset and/or a
