@@ -1,0 +1,62 @@
+# Feather MCP server
+
+Embedded [Model Context Protocol](https://modelcontextprotocol.io) server so an
+MCP client (Claude Code, etc.) can drive Feather over LAN/Tailscale.
+
+## Enable
+
+Settings → **MCP SERVER** → toggle on. Default **OFF**; off = no listener.
+While running, a persistent notification shows with a Stop action.
+
+- Endpoint: `http://<device-ip>:8765/mcp` (Streamable HTTP, JSON-RPC 2.0)
+- Auth: `Authorization: Bearer <pairing token>` on every request. The token is
+  generated in Settings (copy button, QR, regenerate). Stored AES-256-GCM
+  encrypted under an AndroidKeyStore key.
+- Remote access: use Tailscale (or same LAN). **Never port-forward to the
+  public internet.**
+
+## Client config
+
+```bash
+claude mcp add --transport http feather http://<device-ip>:8765/mcp \
+  --header "Authorization: Bearer <TOKEN>"
+```
+
+Or `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "feather": {
+      "type": "http",
+      "url": "http://<device-ip>:8765/mcp",
+      "headers": { "Authorization": "Bearer <TOKEN>" }
+    }
+  }
+}
+```
+
+Settings has a **Copy client config** button that fills in the real endpoint
+and token.
+
+## Tools
+
+`list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`, `forward`,
+`get_page_text`, `get_html`, `screenshot` (PNG, downscaled, size-capped),
+`evaluate_js`, `list_profiles`, `switch_profile`, `get_cookies`, `set_cookies`.
+
+Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
+includes HttpOnly `name=value` pairs page JS cannot see. Android does not
+expose attributes — domain/path/secure/HttpOnly/SameSite/expiry come back
+`null`, never guessed. `set_cookies` accepts attributes.
+
+## Security gates
+
+- **Token holder = session holder.** Anyone with the token controls scoped
+  profiles. Treat it like a password; regenerate if leaked.
+- `evaluate_js` and cookie tools are **separate opt-ins**, off by default.
+- **Per-profile scope**: unchecked profiles are invisible to MCP.
+- Private tabs/profile excluded unless explicitly opted in.
+- Device-auth locked profiles stay locked; MCP never bypasses the lock.
+- Rate limit (240 req/min/IP), request/response size caps, audit log in
+  Settings (latest calls, capped at 200).
