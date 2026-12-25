@@ -1,14 +1,20 @@
 // ==UserScript==
 // @name         Cookie Import
 // @namespace    feather.examples
-// @version      1.1
-// @description  Import cookies for this site from pasted Cookie-Editor JSON, Header String, or Netscape cookies.txt (including HttpOnly)
+// @version      1.2
+// @description  DEPRECATED, use cookie-editor.user.js — Import cookies for this site from pasted Cookie-Editor JSON, Header String, or Netscape cookies.txt (including HttpOnly)
 // @match        *://*/*
 // @grant        GM_cookie
 // @grant        GM_registerMenuCommand
 // @grant        GM_notification
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
 // ==/UserScript==
+
+// DEPRECATED: export and import now live in one script,
+// docs/examples/cookie-editor.user.js — install that and remove
+// this one. This copy keeps working but gets no new features.
 
 // Companion to cookie-export.user.js, interoperable with Cookie-Editor
 // (xib247/cookie-editor). Paste any of its export formats:

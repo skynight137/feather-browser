@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Cookie Export
 // @namespace    feather.examples
-// @version      1.4
-// @description  Export this site's cookies (including HttpOnly) to clipboard or a webhook, as Cookie-Editor JSON, header-string text, or Netscape cookies.txt
+// @version      1.5
+// @description  DEPRECATED, use cookie-editor.user.js — Export this site's cookies (including HttpOnly) to clipboard or a webhook, as Cookie-Editor JSON, header-string text, or Netscape cookies.txt
 // @match        *://*/*
 // @grant        GM_cookie
 // @grant        GM_xmlhttpRequest
@@ -14,7 +14,13 @@
 // @grant        GM_setClipboard
 // @connect      *
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-export.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-export.user.js
 // ==/UserScript==
+
+// DEPRECATED: export and import now live in one script,
+// docs/examples/cookie-editor.user.js — install that and remove
+// this one. This copy keeps working but gets no new features.
 
 // Example for Feather Browser's GM_cookie API. Cookies come from the active
 // profile's native CookieManager, so HttpOnly session cookies are included.
