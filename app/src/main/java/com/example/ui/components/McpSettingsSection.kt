@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.sp
 import com.example.mcp.McpRegistry
 import com.example.mcp.McpService
 import com.example.mcp.McpSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * Settings > MCP server. Default OFF; token pairing, separate opt-ins for
@@ -48,7 +52,15 @@ import com.example.mcp.McpSettings
 fun McpSettingsSection() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { McpSettings.init(context) }
-    val state by McpSettings.state.collectAsState()
+    // Audit entries arrive per MCP request; if they were part of this
+    // state, every request recomposed the whole (very tall) section and
+    // scrolling through it stuck. The audit list collects separately in
+    // McpAuditLog below; this state only changes on real settings edits.
+    val state by remember {
+        McpSettings.state
+            .map { it.copy(audit = emptyList()) }
+            .distinctUntilChanged()
+    }.collectAsState(initial = McpSettings.State())
     var token by remember { mutableStateOf<String?>(null) }
     var showQr by remember { mutableStateOf(false) }
     // The persistent notification is the visible "remotely controllable"
@@ -56,8 +68,21 @@ fun McpSettingsSection() {
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    val profiles = remember(state) {
-        McpRegistry.viewModel()?.profiles?.value ?: emptyList()
+    // Profiles as their own flow: no recompute keyed on settings state.
+    val profilesFlow = remember { McpRegistry.viewModel()?.profiles }
+    val profiles by (profilesFlow?.collectAsState(initial = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+    // Endpoint (network-interface enumeration) off the main thread, once
+    // per enable/running change — never during composition/scroll.
+    var endpoint by remember { mutableStateOf("http://<device-ip>:${McpSettings.PORT}${McpSettings.PATH}") }
+    LaunchedEffect(state.enabled, state.running) {
+        endpoint = withContext(Dispatchers.IO) { McpSettings.endpointDisplay() }
+    }
+    // Token load/generate in an effect, not a state write in composition.
+    LaunchedEffect(state.enabled) {
+        if (state.enabled && token == null) {
+            token = withContext(Dispatchers.IO) { McpSettings.token() }
+        }
     }
 
     fun copy(label: String, value: String) {
@@ -83,7 +108,7 @@ fun McpSettingsSection() {
 
         ToggleRow(
             title = "MCP server",
-            subtitle = if (state.running) "Running at ${McpSettings.endpointDisplay()}"
+            subtitle = if (state.running) "Running at $endpoint"
             else "Stopped — no listener. Port ${McpSettings.PORT}${McpSettings.PATH}",
             checked = state.enabled,
             onChange = { enabled ->
@@ -92,7 +117,7 @@ fun McpSettingsSection() {
                     if (android.os.Build.VERSION.SDK_INT >= 33) {
                         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    token = McpSettings.token()
+                    // token loads via LaunchedEffect(state.enabled)
                     McpService.start(context)
                 } else {
                     McpService.stop(context)
@@ -101,10 +126,10 @@ fun McpSettingsSection() {
         )
 
         if (state.enabled) {
-            val currentToken = token ?: McpSettings.token().also { token = it }
+            val currentToken = token ?: "…"
             Spacer(Modifier.height(8.dp))
             Text("Endpoint", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(McpSettings.endpointDisplay(), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(endpoint, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.height(6.dp))
             Text("Pairing token", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(currentToken, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -128,8 +153,8 @@ fun McpSettingsSection() {
                 }) { Text("Regenerate token") }
             }
             if (showQr) {
-                val qrText = remember(currentToken) {
-                    "${McpSettings.endpointDisplay()}#token=$currentToken"
+                val qrText = remember(currentToken, endpoint) {
+                    "$endpoint#token=$currentToken"
                 }
                 val bitmap = remember(qrText) { QrCodeGenerator.generateBitmap(qrText, 512) }
                 if (bitmap != null) {
@@ -174,7 +199,7 @@ fun McpSettingsSection() {
                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             profiles.forEach { profile ->
-                val inScope = McpSettings.profileInScope(profile.id)
+                val inScope = if (profile.id == "private_session") state.allowPrivateTabs else (state.allowedProfileIds?.contains(profile.id) ?: true)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Checkbox(
                         checked = inScope,
@@ -192,15 +217,27 @@ fun McpSettingsSection() {
             }
 
             HorizontalDivider(Modifier.height(16.dp))
-            Text("Audit log (latest ${state.audit.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (state.audit.isEmpty()) {
-                Text("No MCP calls yet.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                state.audit.take(30).forEach { entry ->
-                    Text(entry, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
+            McpAuditLog()
         }
+    }
+}
+
+/**
+ * Audit entries collect here only, so per-request audit updates recompose
+ * this small block instead of the whole MCP section. Capped and rendered
+ * as one joined Text (one layout node, not 30).
+ */
+@Composable
+private fun McpAuditLog() {
+    val audit by remember {
+        McpSettings.state.map { it.audit }.distinctUntilChanged()
+    }.collectAsState(initial = emptyList())
+    Text("Audit log (latest ${audit.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    if (audit.isEmpty()) {
+        Text("No MCP calls yet.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        val joined = remember(audit) { audit.take(30).joinToString("\n") }
+        Text(joined, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
