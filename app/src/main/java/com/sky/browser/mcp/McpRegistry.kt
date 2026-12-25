@@ -29,6 +29,18 @@ object McpRegistry {
     @Volatile private var viewModelRef: WeakReference<BrowserViewModel>? = null
     private val tabs = ConcurrentHashMap<String, TabWebView>()
 
+    /**
+     * Whether MainActivity is resumed. MCP tools use this to explain
+     * background behaviour (deferred composition, paused page timers)
+     * instead of failing with a bare "not loaded".
+     */
+    @Volatile var activityResumed: Boolean = false
+        private set
+
+    fun setActivityResumed(resumed: Boolean) {
+        activityResumed = resumed
+    }
+
     fun registerViewModel(viewModel: BrowserViewModel) {
         viewModelRef = WeakReference(viewModel)
     }

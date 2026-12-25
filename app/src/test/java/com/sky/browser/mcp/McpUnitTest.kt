@@ -134,4 +134,13 @@ class McpUnitTest {
         assertTrue(landed.first().endsWith("$marker-49"))
         assertTrue(landed.last().endsWith("$marker-0"))
     }
+
+    @Test
+    fun registryTracksActivityResumedForBackgroundErrors() {
+        McpRegistry.setActivityResumed(false)
+        assertEquals(false, McpRegistry.activityResumed)
+        McpRegistry.setActivityResumed(true)
+        assertEquals(true, McpRegistry.activityResumed)
+        McpRegistry.setActivityResumed(false)
+    }
 }

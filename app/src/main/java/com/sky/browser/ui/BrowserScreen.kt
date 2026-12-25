@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sky.browser.browser.*
 import com.sky.browser.data.model.*
@@ -35,11 +36,21 @@ fun BrowserScreen(
     viewModel: BrowserViewModel,
     modifier: Modifier = Modifier
 ) {
-    val activeTabState by viewModel.activeTabState.collectAsStateWithLifecycle()
-    val currentProfile by viewModel.currentProfile.collectAsStateWithLifecycle()
-    val isPrivateMode by viewModel.isPrivateMode.collectAsStateWithLifecycle()
-    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
-    val currentTabs by viewModel.currentTabs.collectAsStateWithLifecycle()
+    // Tab-host state collects down to CREATED, not just STARTED: the MCP
+    // server drives tabs while the app is backgrounded, and a tab opened
+    // then must still compose its WebViewContainer (registering the
+    // WebView) or every read tool fails with "WebView is not loaded".
+    // All other flows keep the default STARTED gate.
+    val activeTabState by viewModel.activeTabState
+        .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
+    val currentProfile by viewModel.currentProfile
+        .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
+    val isPrivateMode by viewModel.isPrivateMode
+        .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
+    val profiles by viewModel.profiles
+        .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
+    val currentTabs by viewModel.currentTabs
+        .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()

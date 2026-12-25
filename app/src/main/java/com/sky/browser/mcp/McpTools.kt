@@ -26,6 +26,7 @@ object McpTools {
 
     private const val MAIN_TIMEOUT_MS = 10_000L
     private const val JS_TIMEOUT_MS = 15_000L
+    private const val WEBVIEW_WAIT_MS = 6_000L
     private const val MAX_TEXT_CHARS = 200_000
     private const val MAX_HTML_CHARS = 500_000
     private const val MAX_SCREENSHOT_BYTES = 1_500_000
@@ -165,10 +166,35 @@ object McpTools {
         return tabId
     }
 
+    /**
+     * Waits for a tab's WebView to be composed/registered, activating the
+     * tab first if it has none. While the app is backgrounded composition
+     * still runs for tab-host state, but a just-opened or just-switched
+     * tab needs a beat to register; failing instantly with "not loaded"
+     * made every background open_tab unreadable. Returns null on timeout
+     * (caller decides between a clear error and a deferred result).
+     */
+    private fun awaitWebView(tabId: String, timeoutMs: Long = WEBVIEW_WAIT_MS): android.webkit.WebView? {
+        McpRegistry.tab(tabId)?.webView()?.let { return it }
+        val vm = viewModel()
+        onMain { if (vm.activeTabId.value != tabId) vm.selectTab(tabId, autoDismiss = false) }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            McpRegistry.tab(tabId)?.webView()?.let { return it }
+            Thread.sleep(100)
+        }
+        return McpRegistry.tab(tabId)?.webView()
+    }
+
+    private fun backgroundNote(): String =
+        if (McpRegistry.activityResumed) ""
+        else " Sky is in the background; bring it to the foreground and retry."
+
     private fun runJs(tabId: String, script: String): String {
-        val entry = McpRegistry.tab(tabId)
-            ?: throw McpToolException("Tab WebView is not loaded yet; navigate or activate it first.")
-        val webView = entry.webView() ?: throw McpToolException("Tab WebView was destroyed.")
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException(
+                "Tab WebView is not loaded yet; navigate or activate it first." + backgroundNote()
+            )
         val requestId = McpJsBridge.newRequest()
         val wrapped = """
             (function(){
@@ -186,7 +212,12 @@ object McpTools {
         """.trimIndent()
         onMain { webView.evaluateJavascript(wrapped, null) }
         val payload = McpJsBridge.await(requestId, JS_TIMEOUT_MS)
-            ?: throw McpToolException("JavaScript evaluation timed out.")
+            ?: throw McpToolException(
+                "JavaScript evaluation timed out." +
+                    if (McpRegistry.activityResumed) ""
+                    else " Sky is in the background and page timers may be paused; " +
+                        "bring it to the foreground and retry."
+            )
         val parsed = runCatching { JSONObject(payload) }.getOrNull()
         parsed?.optString("__mcpError")?.takeIf { it.isNotBlank() }?.let {
             throw McpToolException("JavaScript error: $it")
@@ -211,11 +242,13 @@ object McpTools {
                 .put("title", active?.title ?: tab.title)
                 .put("active", tab.id == vm.activeTabId.value)
                 .put("private", tab.isPrivate)
+                .put("loaded", McpRegistry.tab(tab.id) != null)
                 .put("loading", active?.isLoading ?: false))
         }
         return jsonResult(JSONObject()
             .put("currentProfileId", vm.currentProfileId.value)
             .put("privateMode", vm.isPrivateMode.value)
+            .put("browserForeground", McpRegistry.activityResumed)
             .put("tabs", tabs))
     }
 
@@ -249,7 +282,22 @@ object McpTools {
         val url = args.optString("url")
         if (url.isNotBlank()) requireNavigableUrl(url)
         val tabId = onMain { vm.mcpOpenTab(url, profileId) }
-        return jsonResult(JSONObject().put("tabId", tabId).put("profileId", profileId).put("url", url))
+        // Wait for the new tab's WebView to compose/register so an
+        // immediate get_page_text works, foreground or background. On
+        // timeout the tab still exists and loads when Sky is foregrounded;
+        // say so instead of pretending it is ready.
+        val loaded = awaitWebView(tabId) != null
+        val result = JSONObject()
+            .put("tabId", tabId).put("profileId", profileId).put("url", url)
+            .put("loaded", loaded)
+            .put("browserForeground", McpRegistry.activityResumed)
+        if (!loaded) {
+            result.put(
+                "note",
+                "Tab created but its WebView has not loaded yet." + backgroundNote()
+            )
+        }
+        return jsonResult(result)
     }
 
     private fun closeTab(args: JSONObject): JSONObject {
@@ -264,6 +312,10 @@ object McpTools {
         requireNavigableUrl(url)
         val tabId = resolveTabId(args)
         val vm = viewModel()
+        // The LoadUrl action is a SharedFlow event: emitted before the
+        // tab's container composes (background open/switch), it would be
+        // lost. Activate + wait for the WebView first.
+        awaitWebView(tabId)
         onMain { vm.mcpNavigate(tabId, url) }
         return jsonResult(JSONObject().put("tabId", tabId).put("url", url))
     }
@@ -271,6 +323,7 @@ object McpTools {
     private fun tabAction(action: String, args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val vm = viewModel()
+        awaitWebView(tabId)
         onMain { vm.mcpTabAction(tabId, action) }
         return textResult("$action tab $tabId")
     }
@@ -293,16 +346,29 @@ object McpTools {
 
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
-        val vm = viewModel()
-        onMain { if (vm.activeTabId.value != tabId) vm.selectTab(tabId, autoDismiss = false) }
-        // Let Compose lay the tab out before drawing it.
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        // Let Compose lay the tab out before drawing it; in the
+        // background layout can take longer than a fixed sleep.
+        val layoutDeadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < layoutDeadline) {
+            val laidOut = onMain { webView.width > 0 && webView.height > 0 }
+            if (laidOut) break
+            Thread.sleep(100)
+        }
         Thread.sleep(350)
-        val entry = McpRegistry.tab(tabId) ?: throw McpToolException("Tab WebView is not loaded.")
-        val webView = entry.webView() ?: throw McpToolException("Tab WebView was destroyed.")
-        val png = onMain {
+        val png = try {
+            onMain {
             val width = webView.width
             val height = webView.height
-            if (width <= 0 || height <= 0) throw McpToolException("Tab is not laid out (width=$width height=$height).")
+            if (width <= 0 || height <= 0) {
+                throw McpToolException(
+                    "Tab is not laid out (width=$width height=$height)." + backgroundNote()
+                )
+            }
+            if (width > 8192 || height > 8192) {
+                throw McpToolException("Tab is too large to screenshot (width=$width height=$height).")
+            }
             var scale = minOf(1f, 720f / width)
             var bytes: ByteArray
             do {
@@ -321,6 +387,13 @@ object McpTools {
                 scale *= 0.7f
             } while (bytes.size > MAX_SCREENSHOT_BYTES && scale > 0.05f)
             bytes
+            }
+        } catch (e: McpToolException) {
+            throw e
+        } catch (t: Throwable) {
+            // Drawing a backgrounded/destroyed WebView must surface as a
+            // tool error, never take the app down with it.
+            throw McpToolException("Screenshot failed: ${t.message}" + backgroundNote())
         }
         if (png.size > MAX_SCREENSHOT_BYTES) throw McpToolException("Screenshot exceeds size cap.")
         return JSONObject()
@@ -371,7 +444,8 @@ object McpTools {
         Thread.sleep(300)
         return jsonResult(JSONObject()
             .put("currentProfileId", vm.currentProfileId.value)
-            .put("activeTabId", vm.activeTabId.value))
+            .put("activeTabId", vm.activeTabId.value)
+            .put("browserForeground", McpRegistry.activityResumed))
     }
 
     private fun cookieProfileId(args: JSONObject): String {

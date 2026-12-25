@@ -68,3 +68,17 @@ expose attributes — domain/path/secure/HttpOnly/SameSite/expiry come back
   `Mcp-Session-Id`.
 - Rate limit (240 req/min/IP), request/response size caps, audit log in
   Settings (latest calls, capped at 200).
+
+## Background behaviour
+
+Tools keep working while Sky is backgrounded (the foreground-service
+notification stays up). Tab-host state keeps composing down to the
+activity CREATED state, so a tab opened by `open_tab` in the background
+still gets its WebView and can be read immediately; `open_tab` waits for
+that registration and reports `loaded` plus `browserForeground`.
+`list_tabs` reports `browserForeground` and a per-tab `loaded` flag.
+Read tools activate and wait for an unloaded tab instead of failing
+instantly. Limits that remain: page timers may be paused in the
+background, so async `evaluate_js` can time out (the error says so), and
+if the activity has been destroyed entirely, tools return a clear
+"Browser UI is not open" error — relaunch Sky and retry.
