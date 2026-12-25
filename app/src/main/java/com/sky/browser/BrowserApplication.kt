@@ -49,17 +49,17 @@ class BrowserApplication : Application() {
             if (!defaultHttpCache.exists()) {
                 defaultHttpCache.mkdirs()
             }
-            defaultHttpCache.setReadable(true, false)
-            defaultHttpCache.setWritable(true, false)
-            defaultHttpCache.setExecutable(true, false)
+            defaultHttpCache.setReadable(true, true)
+            defaultHttpCache.setWritable(true, true)
+            defaultHttpCache.setExecutable(true, true)
 
             val defaultCodeCache = File(cache, "WebView/Default/Code Cache")
             if (!defaultCodeCache.exists()) {
                 defaultCodeCache.mkdirs()
             }
-            defaultCodeCache.setReadable(true, false)
-            defaultCodeCache.setWritable(true, false)
-            defaultCodeCache.setExecutable(true, false)
+            defaultCodeCache.setReadable(true, true)
+            defaultCodeCache.setWritable(true, true)
+            defaultCodeCache.setExecutable(true, true)
         } catch (e: Throwable) { }
 
         // Finish profile deletions that WebKit had to defer because a WebView was still
