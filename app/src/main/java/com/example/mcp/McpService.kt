@@ -43,6 +43,11 @@ class McpService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         if (!McpServer.start()) {
+            android.widget.Toast.makeText(
+                this,
+                "MCP server could not bind port ${McpSettings.PORT} (in use?)",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
             McpSettings.setEnabled(false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

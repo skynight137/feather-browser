@@ -31,7 +31,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object McpSettings {
 
-    const val PORT = 8765
+    const val PORT = 8931
     const val PATH = "/mcp"
 
     private const val PREFS = "mcp_server"
