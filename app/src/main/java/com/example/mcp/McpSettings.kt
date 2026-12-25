@@ -203,14 +203,32 @@ object McpSettings {
         return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
     }
 
-    /** Best-effort LAN IPv4 for display; null when unknown. */
-    fun lanAddress(): String? = runCatching {
-        java.net.NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }
-            ?.hostAddress
-    }.getOrNull()
+    @Volatile private var cachedLanAddress: String? = null
+    @Volatile private var cachedLanAtMs: Long = 0L
+
+    /**
+     * Best-effort LAN IPv4 for display; null when unknown.
+     *
+     * Cached for 30s: enumerating network interfaces is a blocking syscall
+     * walk that can take tens of ms on devices with many interfaces
+     * (VPN/Tailscale), and this is called from Settings composition —
+     * uncached, every recompose during scroll paid that cost on the main
+     * thread and scrolling stuck around the MCP section.
+     */
+    fun lanAddress(): String? {
+        val now = System.currentTimeMillis()
+        if (now - cachedLanAtMs < 30_000L) return cachedLanAddress
+        val fresh = runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }
+                ?.hostAddress
+        }.getOrNull()
+        cachedLanAddress = fresh
+        cachedLanAtMs = now
+        return fresh
+    }
 
     fun endpointDisplay(): String = "http://${lanAddress() ?: "<device-ip>"}:$PORT$PATH"
 
