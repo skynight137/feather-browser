@@ -157,9 +157,18 @@ touch cookies for the site it is running on.
 Cookie access is gated twice: the script must declare `@grant GM_cookie`
 (the install review warns about it prominently), and Feather shows a native
 confirmation dialog the first time a script touches cookies on each site —
-exported cookies can carry your login session. A ready-made export script
-(clipboard + webhook, JSON or Cookie-header text format) lives in
-[`docs/examples/cookie-export.user.js`](docs/examples/cookie-export.user.js).
+exported cookies can carry your login session. Ready-made example scripts
+live in [`docs/examples/cookie-export.user.js`](docs/examples/cookie-export.user.js)
+and [`docs/examples/cookie-import.user.js`](docs/examples/cookie-import.user.js).
+They speak the interoperable Cookie-Editor formats, not a Feather-only
+shape: export produces Cookie-Editor JSON (a bare array of
+`{name, value, domain, path, secure, httpOnly, sameSite, session, hostOnly,
+expirationDate, storeId}` objects; unknown attributes are `null`, domain
+defaults to the current host, path to `/`, `session`/`hostOnly` to `true`)
+or Header String text (`name=value; name2=value2`), to clipboard or a
+webhook. Import accepts Cookie-Editor JSON, Header String, and the older
+Feather wrapper object, for the current site only, with a names-only
+confirmation before anything is set.
 
 ---
 

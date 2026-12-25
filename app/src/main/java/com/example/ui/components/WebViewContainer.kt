@@ -36,6 +36,7 @@ import com.example.privacy.YouTubeAdBlocker
 import com.example.media.MediaControlAction
 import com.example.media.MediaSessionManager
 import com.example.media.BrowserPlaybackState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import android.content.Context
 import android.content.Intent
@@ -77,6 +78,107 @@ internal fun privacySignalHeaders(enabled: Boolean, url: String): Map<String, St
         return emptyMap()
     }
     return mapOf("Sec-GPC" to "1", "DNT" to "1")
+}
+
+/**
+ * Snapshot of every setting baked into a tab's document-start generation
+ * (plus native cookie policy). Compared across recompositions so a toggle
+ * made while a page is loaded can be applied on the first reload instead of
+ * silently waiting for a manual refresh — the same race Desktop Mode had.
+ */
+internal data class DocumentStartConfig(
+    val profileId: String,
+    val isPrivate: Boolean,
+    val adBlockEnabled: Boolean,
+    val backgroundPlayEnabled: Boolean,
+    val sendPrivacySignals: Boolean,
+    val hideCookieBanners: Boolean,
+    val preset: FingerprintPreset,
+    val customUserAgent: String,
+    val fingerprintSeed: Long,
+    val webRtcProtectionEnabled: Boolean,
+    val userScriptHash: Int?,
+    val isDesktopMode: Boolean,
+    val whitelistedDomains: Set<String>,
+    val blockThirdPartyCookies: Boolean
+)
+
+/**
+ * True when changing [previous] -> [current] cannot be applied faithfully to
+ * the already-loaded page at [currentUrl] by evaluateJavascript alone, so
+ * the page must reload (after the new generation is installed) for the
+ * change to take effect on the first load:
+ * - identity (preset/custom UA/seed/WebRTC), adblock, privacy signals and
+ *   3P-cookie policy are decided at document start / request time;
+ * - userscript install/edit/enable/disable cannot retro-run or un-run;
+ * - disabling background play / cookie-banner hiding cannot unhook the
+ *   shim or un-reject consent, so those reload only in the off direction
+ *   (enabling applies immediately via evaluateJavascript);
+ * - a site-exception change reloads only when it affects the current site.
+ * Desktop mode is excluded: its action handler installs + reloads itself.
+ * Profile/private changes are excluded: they swap tab/WebView identity.
+ */
+internal fun documentStartChangeRequiresReload(
+    previous: DocumentStartConfig?,
+    current: DocumentStartConfig,
+    currentUrl: String?
+): Boolean {
+    if (previous == null || previous == current) return false
+    if (previous.profileId != current.profileId || previous.isPrivate != current.isPrivate) {
+        return false
+    }
+    val url = currentUrl?.trim().orEmpty()
+    if (url.isBlank() || url == "about:blank") return false
+    val isHttp = url.startsWith("http://", ignoreCase = true) ||
+        url.startsWith("https://", ignoreCase = true)
+
+    if (previous.userScriptHash != current.userScriptHash) {
+        // Userscripts also match file:// pages; data:/blob:/javascript:
+        // documents cannot be meaningfully reloaded.
+        val lower = url.lowercase()
+        if (!lower.startsWith("data:") && !lower.startsWith("blob:") &&
+            !lower.startsWith("javascript:")
+        ) {
+            return true
+        }
+    }
+    if (!isHttp) return false
+
+    if (!current.isPrivate && (
+            previous.preset != current.preset ||
+                previous.customUserAgent != current.customUserAgent ||
+                previous.fingerprintSeed != current.fingerprintSeed ||
+                previous.webRtcProtectionEnabled != current.webRtcProtectionEnabled
+            )
+    ) {
+        return true
+    }
+    if (previous.adBlockEnabled != current.adBlockEnabled) return true
+    if (previous.sendPrivacySignals != current.sendPrivacySignals) return true
+    if (previous.blockThirdPartyCookies != current.blockThirdPartyCookies) return true
+    if (previous.backgroundPlayEnabled && !current.backgroundPlayEnabled &&
+        isMediaSite(url)
+    ) {
+        return true
+    }
+    if (previous.hideCookieBanners && !current.hideCookieBanners) return true
+    if (previous.whitelistedDomains != current.whitelistedDomains &&
+        (previous.adBlockEnabled || current.adBlockEnabled)
+    ) {
+        val changed = (previous.whitelistedDomains - current.whitelistedDomains) +
+            (current.whitelistedDomains - previous.whitelistedDomains)
+        if (isWhitelistedUrl(url, changed)) return true
+        // The YouTube ad script is installed per-generation based on whether
+        // any exception covers YouTube, so that flip reloads YouTube pages
+        // even when the exception domain is a sibling subdomain.
+        if (YouTubeAdBlocker.isYouTube(url) &&
+            isYouTubeWhitelisted(previous.whitelistedDomains) !=
+            isYouTubeWhitelisted(current.whitelistedDomains)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 /**
@@ -800,6 +902,26 @@ fun WebViewContainer(
     val currentCustomUserAgentState by rememberUpdatedState(effectiveCustomUserAgent)
     val currentFingerprintSeed by rememberUpdatedState(effectiveFingerprintSeed)
     val currentWebRtcProtection by rememberUpdatedState(effectiveWebRtcProtection)
+    val currentEffectiveProfileId by rememberUpdatedState(effectiveProfileId)
+    val currentIsPrivate by rememberUpdatedState(isPrivate)
+    val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
+    // User scripts never run in private tabs: their GM storage is persistent
+    // and shared, which would leak across the private boundary.
+    val combinedUserScript = if (isPrivate) null else collectedUserScript
+    val currentCombinedUserScript by rememberUpdatedState(combinedUserScript)
+    // Last document-start generation installed in this tab, and the WebView
+    // instance it was installed into. A recreated WebView (theme/identity
+    // flip) loads its first page with the current generation in the factory,
+    // so it baselines instead of reloading again.
+    val lastDocumentStartConfig = remember(tabId) {
+        mutableStateOf<DocumentStartConfig?>(null)
+    }
+    val lastDocumentStartWebView = remember(tabId) { mutableStateOf<WebView?>(null) }
+    // Settings changed while this tab was inactive: handlers are already
+    // replaced for the next navigation, but the retained page is not
+    // reloaded behind the user's back (media/form state); they are told
+    // once when they return to the tab.
+    val pendingSettingsReload = remember(tabId) { mutableStateOf(false) }
 
     var renderCrashCount by remember(tabId) { mutableStateOf(0) }
 
@@ -824,13 +946,20 @@ fun WebViewContainer(
                     }
                 }
                 is WebViewAction.Reload -> {
-                    // reload() does not resend extra headers, so a sanitized/
-                    // upgraded page would lose Sec-GPC/DNT. Re-load GET pages
-                    // with headers; non-HTTP pages keep plain reload.
+                    // Re-load HTTP(S) pages with the current header set:
+                    // reload() resends the previous navigation's extra
+                    // headers, so turning privacy signals off would keep
+                    // sending Sec-GPC/DNT on the reload. An explicit
+                    // loadUrl with an empty header map clears them.
+                    // Non-HTTP pages keep plain reload.
                     val currentUrl = webView.url.orEmpty()
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
-                    if (headers.isNotEmpty()) {
-                        webView.loadUrl(currentUrl, headers)
+                    if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                        currentUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        webView.loadUrl(
+                            currentUrl,
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                        )
                     } else {
                         webView.reload()
                     }
@@ -867,10 +996,36 @@ fun WebViewContainer(
                         ),
                         defaultUserAgent
                     )
+                    // Install the new document-start generation synchronously,
+                    // before reloading. Waiting for the isDesktopMode effect
+                    // races this reload: the first navigation could still use
+                    // the previous generation (no desktop viewport script when
+                    // enabling, stale desktop viewport/identity when disabling),
+                    // so desktop layout only appeared after a manual refresh.
+                    installDocumentStartScripts(
+                        webView = webView,
+                        profileId = currentEffectiveProfileId,
+                        adBlockEnabled = currentAdBlockEnabled,
+                        backgroundPlayEnabled = currentEnableBackgroundPlay,
+                        sendPrivacySignals = currentSendPrivacySignals,
+                        hideCookieBanners = currentHideCookieBanners,
+                        preset = currentPresetState,
+                        customUserAgent = currentCustomUserAgentState,
+                        fingerprintSeed = currentFingerprintSeed,
+                        webRtcProtectionEnabled = currentWebRtcProtection,
+                        isPrivate = currentIsPrivate,
+                        userScript = currentCombinedUserScript,
+                        isDesktopMode = action.enabled,
+                        whitelistedDomains = currentWhitelistedDomains
+                    )
                     val currentUrl = webView.url.orEmpty()
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, currentUrl)
-                    if (headers.isNotEmpty()) {
-                        webView.loadUrl(currentUrl, headers)
+                    if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                        currentUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        webView.loadUrl(
+                            currentUrl,
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                        )
                     } else {
                         webView.reload()
                     }
@@ -996,6 +1151,14 @@ fun WebViewContainer(
     LaunchedEffect(tabId, isActive, webViewRef) {
         val webView = webViewRef ?: return@LaunchedEffect
         if (!isActive) return@LaunchedEffect
+        if (pendingSettingsReload.value) {
+            pendingSettingsReload.value = false
+            android.widget.Toast.makeText(
+                context,
+                "Browser settings changed while this tab was inactive — reload to apply them to this page",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
         viewModel.onNavigationStateChanged(
             tabId = tabId,
             canGoBack = webView.canGoBack(),
@@ -1014,19 +1177,17 @@ fun WebViewContainer(
         } catch (e: Exception) { }
     }
 
-    val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
-    // User scripts never run in private tabs: their GM storage is persistent
-    // and shared, which would leak across the private boundary.
-    val combinedUserScript = if (isPrivate) null else collectedUserScript
-    val currentProfileIdRef by rememberUpdatedState(effectiveProfileId)
-
     val supportsDocumentStart = remember {
         try { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } catch (t: Throwable) { false }
     }
 
-    // Profile edits and privacy toggles should affect future navigations immediately. The
-    // factory installs these scripts before the first load; this effect replaces the
-    // handlers when the profile/settings change and also applies them to the current page.
+    // Profile edits and privacy toggles should affect the loaded page, not
+    // just future navigations. The factory installs these scripts before the
+    // first load; this effect replaces the handlers when settings change,
+    // then either applies the change to the current page immediately
+    // (evaluateJavascript, where that is faithful) or reloads once — after
+    // installing the new generation, so the first reload already carries it
+    // (see documentStartChangeRequiresReload for the per-toggle policy).
     LaunchedEffect(
         tabId,
         webViewRef,
@@ -1042,9 +1203,33 @@ fun WebViewContainer(
         isPrivate,
         combinedUserScript,
         isDesktopMode,
-        whitelistedDomains
+        whitelistedDomains,
+        blockThirdPartyCookies
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
+        val config = DocumentStartConfig(
+            profileId = effectiveProfileId,
+            isPrivate = isPrivate,
+            adBlockEnabled = isAdBlockEnabled,
+            backgroundPlayEnabled = enableBackgroundPlay,
+            sendPrivacySignals = sendPrivacySignals,
+            hideCookieBanners = hideCookieBanners,
+            preset = activePreset,
+            customUserAgent = effectiveCustomUserAgent.orEmpty(),
+            fingerprintSeed = effectiveFingerprintSeed,
+            webRtcProtectionEnabled = effectiveWebRtcProtection,
+            userScriptHash = combinedUserScript?.hashCode(),
+            isDesktopMode = isDesktopMode,
+            whitelistedDomains = whitelistedDomains,
+            blockThirdPartyCookies = blockThirdPartyCookies
+        )
+        val previousConfig = lastDocumentStartConfig.value
+        val sameWebView = lastDocumentStartWebView.value === webView
+        val requiresReload = sameWebView && documentStartChangeRequiresReload(
+            previous = previousConfig,
+            current = config,
+            currentUrl = webView.url
+        )
         if (supportsDocumentStart) {
             installDocumentStartScripts(
                 webView = webView,
@@ -1063,7 +1248,54 @@ fun WebViewContainer(
                 whitelistedDomains = whitelistedDomains
             )
         }
+        // Native cookie policy must be in place before any reload below, or
+        // the first reload still runs under the old 3P-cookie rule.
+        if (!sameWebView || previousConfig?.blockThirdPartyCookies != blockThirdPartyCookies ||
+            previousConfig?.profileId != effectiveProfileId
+        ) {
+            WebViewProfileManager.configureCookies(
+                webView, effectiveProfileId, blockThirdPartyCookies
+            )
+        }
+        lastDocumentStartConfig.value = config
+        lastDocumentStartWebView.value = webView
         val currentUrl = webView.url ?: return@LaunchedEffect
+        if (requiresReload) {
+            val identityChanged = previousConfig != null &&
+                (previousConfig.preset != config.preset ||
+                    previousConfig.customUserAgent != config.customUserAgent ||
+                    previousConfig.fingerprintSeed != config.fingerprintSeed ||
+                    previousConfig.webRtcProtectionEnabled != config.webRtcProtectionEnabled)
+            if (identityChanged) {
+                // A current-profile identity edit also recreates the
+                // WebView (profileIdentityVersion) once the profiles flow
+                // reflects it, and the recreated WebView loads the page
+                // itself. Reloading here too would load the page twice.
+                // Give recreation a brief window to supersede this effect
+                // (it cancels on webViewRef change); if none comes — e.g.
+                // the edit targeted a non-current profile — reload below.
+                delay(700)
+                if (lastDocumentStartWebView.value !== webView) return@LaunchedEffect
+            }
+            if (isActive) {
+                if (currentUrl.startsWith("http://", ignoreCase = true) ||
+                    currentUrl.startsWith("https://", ignoreCase = true)
+                ) {
+                    // Explicit header map (possibly empty) so disabling
+                    // privacy signals actually drops Sec-GPC/DNT instead
+                    // of reload() resending the old extra headers.
+                    webView.loadUrl(
+                        currentUrl,
+                        privacySignalHeaders(sendPrivacySignals, currentUrl)
+                    )
+                } else {
+                    webView.reload()
+                }
+            } else {
+                pendingSettingsReload.value = true
+            }
+            return@LaunchedEffect
+        }
         try {
             if (sendPrivacySignals) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generatePrivacySignalsScript(), null)
@@ -1106,11 +1338,6 @@ fun WebViewContainer(
                 null
             )
         } catch (t: Throwable) { }
-    }
-
-    LaunchedEffect(blockThirdPartyCookies, webViewRef) {
-        val webView = webViewRef ?: return@LaunchedEffect
-        WebViewProfileManager.configureCookies(webView, effectiveProfileId, blockThirdPartyCookies)
     }
 
     DisposableEffect(tabId) {
@@ -1235,7 +1462,7 @@ fun WebViewContainer(
                         )
                         val userScriptBridge = FeatherUserScriptBridge(
                             java.lang.ref.WeakReference(this),
-                            profileIdProvider = { currentProfileIdRef },
+                            profileIdProvider = { currentEffectiveProfileId },
                             activityContext = ctx
                         )
                         addJavascriptInterface(userScriptBridge, UserScriptEngine.BRIDGE_NAME)
