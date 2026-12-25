@@ -157,16 +157,23 @@ touch cookies for the site it is running on.
 Cookie access is gated twice: the script must declare `@grant GM_cookie`
 (the install review warns about it prominently), and Feather shows a native
 confirmation dialog the first time a script touches cookies on each site —
-exported cookies can carry your login session. Ready-made example scripts
-live in [`docs/examples/cookie-export.user.js`](docs/examples/cookie-export.user.js)
-and [`docs/examples/cookie-import.user.js`](docs/examples/cookie-import.user.js).
+exported cookies can carry your login session. The ready-made example
+script is [`docs/examples/cookie-editor.user.js`](docs/examples/cookie-editor.user.js)
+— one install with export (clipboard/webhook), import, and a format
+toggle in the gear menu, like Cookie-Editor itself. (The older separate
+`cookie-export.user.js` / `cookie-import.user.js` examples still work
+but are deprecated; install the merged script and remove the old two.)
 They speak the interoperable Cookie-Editor formats, not a Feather-only
 shape: export produces Cookie-Editor JSON (a bare array of
 `{name, value, domain, path, secure, httpOnly, sameSite, session, hostOnly,
 expirationDate, storeId}` objects; unknown attributes are `null`, domain
 defaults to the current host, path to `/`, `session`/`hostOnly` to `true`)
-or Header String text (`name=value; name2=value2`), to clipboard or a
-webhook. Import accepts Cookie-Editor JSON, Header String, and the older
+Header String text (`name=value; name2=value2`), or Netscape
+`cookies.txt` (curl/wget tab-separated, `#HttpOnly_` prefix when known;
+unknown attributes take documented defaults — current host, host-only,
+path `/`, secure from scheme, expiry `0`/session), to clipboard or a
+webhook. Import accepts Cookie-Editor JSON, Header String, Netscape
+`cookies.txt` (auto-detected), and the older
 Feather wrapper object, for the current site only, with a names-only
 confirmation before anything is set.
 

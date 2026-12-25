@@ -1,14 +1,20 @@
 // ==UserScript==
 // @name         Cookie Import
 // @namespace    feather.examples
-// @version      1.0
-// @description  Import cookies for this site from pasted Cookie-Editor JSON or Header String (including HttpOnly)
+// @version      1.2
+// @description  DEPRECATED, use cookie-editor.user.js — Import cookies for this site from pasted Cookie-Editor JSON, Header String, or Netscape cookies.txt (including HttpOnly)
 // @match        *://*/*
 // @grant        GM_cookie
 // @grant        GM_registerMenuCommand
 // @grant        GM_notification
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
 // ==/UserScript==
+
+// DEPRECATED: export and import now live in one script,
+// docs/examples/cookie-editor.user.js — install that and remove
+// this one. This copy keeps working but gets no new features.
 
 // Companion to cookie-export.user.js, interoperable with Cookie-Editor
 // (xib247/cookie-editor). Paste any of its export formats:
@@ -16,6 +22,10 @@
 //                 httpOnly, sameSite, session, hostOnly, expirationDate,
 //                 storeId }, ...] (storeId is ignored on import)
 //   Header String — name=value; name2=value2
+//   Netscape cookies.txt — curl/wget tab-separated lines (domain,
+//                 include-subdomains, path, secure, expiry epoch, name,
+//                 value), # comment lines, #HttpOnly_ domain prefix;
+//                 expiry 0 imports as a session cookie
 // The Feather v1.2 wrapper { url, domain, exportedAt, cookies: [...] } is
 // also accepted for backward compatibility. Attributes are passed through
 // when present and non-null; Header String carries name=value only. Import
@@ -42,6 +52,18 @@
     var d = String(domain).trim().toLowerCase().replace(/^\./, '');
     var h = String(host).toLowerCase();
     return d !== '' && (h === d || h.endsWith('.' + d));
+  }
+
+  function looksNetscape(text) {
+    return /^#\s*Netscape HTTP Cookie File/im.test(text) ||
+      /^#HttpOnly_/m.test(text) ||
+      text.split(/\r?\n/).some(function (line) {
+        var f = line.split('\t');
+        return f.length >= 7 &&
+          /^(TRUE|FALSE)$/i.test(f[1].trim()) &&
+          /^(TRUE|FALSE)$/i.test(f[3].trim()) &&
+          /^\d+$/.test(f[4].trim());
+      });
   }
 
   // Returns { cookies: [...], skipped: [reason, ...] }.
@@ -115,7 +137,44 @@
     }
 
     var trimmed = text.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    if (looksNetscape(trimmed)) {
+      trimmed.split(/\r?\n/).forEach(function (line) {
+        var raw = line.replace(/\r$/, '');
+        if (raw.trim() === '') return;
+        var httpOnly = false;
+        if (raw.startsWith('#HttpOnly_')) {
+          httpOnly = true;
+          raw = raw.slice('#HttpOnly_'.length);
+        } else if (raw.startsWith('#')) {
+          return; // comment / header line
+        }
+        var f = raw.split('\t');
+        if (f.length < 7) {
+          // Tolerate whitespace-separated exports with the same shape.
+          var w = raw.trim().split(/\s+/);
+          if (w.length >= 7 && /^(TRUE|FALSE)$/i.test(w[1]) &&
+              /^(TRUE|FALSE)$/i.test(w[3]) && /^\d+$/.test(w[4])) {
+            f = w;
+          } else {
+            skipped.push('not a cookies.txt line: "' +
+              raw.slice(0, 40) + '"');
+            return;
+          }
+        }
+        var expiry = parseInt(f[4].trim(), 10);
+        add({
+          domain: f[0].trim(),
+          hostOnly: !/^TRUE$/i.test(f[1].trim()),
+          path: f[2].trim() || '/',
+          secure: /^TRUE$/i.test(f[3].trim()),
+          expirationDate: isFinite(expiry) && expiry > 0 ? expiry : null,
+          session: !(isFinite(expiry) && expiry > 0),
+          name: f[5].trim(),
+          value: f.slice(6).join('\t'),
+          httpOnly: httpOnly,
+        });
+      });
+    } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       var parsed = JSON.parse(trimmed);
       var list = Array.isArray(parsed) ? parsed : parsed && parsed.cookies;
       if (!Array.isArray(list)) {
@@ -145,7 +204,7 @@
   async function importCookies() {
     var pasted = prompt(
       'Paste cookies for ' + location.hostname +
-      ' (Cookie-Editor JSON or Header String):', ''
+      ' (Cookie-Editor JSON, Header String, or Netscape cookies.txt):', ''
     );
     if (pasted == null || pasted.trim() === '') return;
 
