@@ -160,9 +160,11 @@ object Diagnostics {
             .put("versionCode", BuildConfig.VERSION_CODE)
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            .put("webView", runCatching {
-                WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
-            }.getOrNull() ?: "unknown")
+            .put("webView", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
+                }.getOrNull() ?: "unknown"
+            } else "unknown (API <26)")
             .put("exportedAtEpochMs", System.currentTimeMillis())
             .put("settingsFrames", JSONObject()
                 .put("count", frames.size)
