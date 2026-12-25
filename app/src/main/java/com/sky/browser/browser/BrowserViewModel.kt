@@ -2180,7 +2180,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val progress = HashMap<Long, DownloadProgressInfo>()
             items.forEach { item ->
                 val downloadId = runCatching {
-                    ContentUris.parseId(item.fileUri.toUri())
+                    ContentUris.parseId(item.fileUri!!.toUri())
                 }.getOrNull() ?: return@forEach
 
                 var nextStatus: String? = null

@@ -493,7 +493,7 @@ object McpTools {
 
     /** Cookie tools operate on http(s) URLs only; returns the URL host. */
     private fun requireCookieUrl(url: String): String {
-        val uri = runCatching { android.net.url.toUri() }.getOrNull()
+        val uri = runCatching { url.toUri() }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
         val host = uri?.host?.lowercase()
         if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
@@ -523,7 +523,7 @@ object McpTools {
             var header = manager.getCookie(url)
             if (header.isNullOrBlank()) {
                 val origin = runCatching {
-                    val u = android.net.url.toUri()
+                    val u = url.toUri()
                     "${u.scheme}://${u.host}/"
                 }.getOrNull()
                 if (origin != null && origin != url) header = manager.getCookie(origin)

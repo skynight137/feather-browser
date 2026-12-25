@@ -997,7 +997,7 @@ fun UnifiedBottomCommandBar(
                                         "Search or type URL"
                                     } else {
                                         try {
-                                            val uri = android.net.url.toUri()
+                                            val uri = url.toUri()
                                             uri.host ?: activeTab?.title?.takeIf { it.isNotBlank() } ?: url
                                         } catch (e: Exception) {
                                             activeTab?.title?.takeIf { it.isNotBlank() } ?: url

@@ -17,7 +17,7 @@ object ErrorPageHtml {
         searchQueryUrl: String = ""
     ): String {
         val domain = try {
-            val uri = android.net.failingUrl.toUri()
+            val uri = failingUrl.toUri()
             uri.host ?: failingUrl
         } catch (e: Exception) {
             failingUrl
