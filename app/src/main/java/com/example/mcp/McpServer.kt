@@ -102,6 +102,15 @@ object McpServer {
             if (path != McpSettings.PATH) {
                 return respond(out, 404, "Not Found", errorJson(null, -32601, "Only ${McpSettings.PATH} exists"))
             }
+            // DNS-rebinding defence (MCP spec: validate Origin). Native MCP
+            // clients send no Origin; browsers always do. Only loopback
+            // origins are accepted, everything else is a web page trying to
+            // reach the LAN listener.
+            val origin = headers["origin"]
+            if (origin != null && !isLoopbackOrigin(origin)) {
+                McpSettings.audit("origin rejected from $remote: $origin")
+                return respond(out, 403, "Forbidden", errorJson(null, -32000, "Origin not allowed"))
+            }
             if (!rateAllowed(remote)) {
                 McpSettings.audit("rate limited $remote")
                 return respond(out, 429, "Too Many Requests", errorJson(null, -32000, "Rate limit exceeded"))
@@ -158,6 +167,11 @@ object McpServer {
             if (matched == 4) return buffer.toByteArray()
         }
         return null
+    }
+
+    private fun isLoopbackOrigin(origin: String): Boolean {
+        val host = runCatching { java.net.URI(origin).host?.lowercase() }.getOrNull() ?: return false
+        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
     }
 
     private fun rateAllowed(remote: String): Boolean {
@@ -233,6 +247,15 @@ object McpServer {
         if (!hasId) {
             // Notification (e.g. notifications/initialized): accept silently.
             return Triple(202, null, sessionHeader)
+        }
+
+        // Session enforcement: everything except initialize/ping needs the
+        // Mcp-Session-Id issued at initialize. A bearer token alone does
+        // not skip the handshake, and forged/stale ids are refused.
+        if (method != "initialize" && method != "ping" &&
+            (sessionHeader == null || sessionHeader !in sessions)
+        ) {
+            return Triple(404, errorJson(id, -32001, "Unknown or missing Mcp-Session-Id; call initialize first"), null)
         }
 
         return when (method) {

@@ -219,6 +219,24 @@ object McpTools {
             .put("tabs", tabs))
     }
 
+    /**
+     * MCP navigation is http(s) or a search query only. Explicit other
+     * schemes (file:, data:, javascript:, intent:, about:, content:) are
+     * refused: a token holder must not reach local files or script URLs
+     * through navigate/open_tab. Bare hosts and phrases pass through to
+     * the omnibox parser.
+     */
+    private fun requireNavigableUrl(url: String) {
+        val match = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(url.trim())
+        val scheme = match?.groupValues?.get(1)?.lowercase()
+        // host:port (example.com:8080/path, localhost:8931) is not a scheme.
+        val afterColon = match?.let { url.trim().substring(it.value.length) } ?: ""
+        val looksLikeHostPort = scheme != null && afterColon.firstOrNull()?.isDigit() == true
+        if (scheme != null && !looksLikeHostPort && scheme != "http" && scheme != "https") {
+            throw McpToolException("Refused URL scheme '$scheme:' — MCP navigation is http(s) or a search query only.")
+        }
+    }
+
     private fun openTab(args: JSONObject): JSONObject {
         val vm = viewModel()
         if (vm.isPrivateMode.value && !McpSettings.state.value.allowPrivateTabs) {
@@ -229,6 +247,7 @@ object McpTools {
             throw McpToolException("Current profile $profileId is not in MCP scope.")
         }
         val url = args.optString("url")
+        if (url.isNotBlank()) requireNavigableUrl(url)
         val tabId = onMain { vm.mcpOpenTab(url, profileId) }
         return jsonResult(JSONObject().put("tabId", tabId).put("profileId", profileId).put("url", url))
     }
@@ -242,6 +261,7 @@ object McpTools {
 
     private fun navigate(args: JSONObject): JSONObject {
         val url = args.optString("url").ifBlank { throw McpToolException("url is required") }
+        requireNavigableUrl(url)
         val tabId = resolveTabId(args)
         val vm = viewModel()
         onMain { vm.mcpNavigate(tabId, url) }
@@ -357,13 +377,37 @@ object McpTools {
     private fun cookieProfileId(args: JSONObject): String {
         val vm = viewModel()
         val profileId = args.optString("profileId").ifBlank { vm.currentProfileId.value }
-        if (profileId == "private_session" && !McpSettings.state.value.allowPrivateTabs) {
-            throw McpToolException("Private profile cookies are excluded from MCP.")
+        if (profileId == "private_session") {
+            if (!McpSettings.state.value.allowPrivateTabs) {
+                throw McpToolException("Private profile cookies are excluded from MCP.")
+            }
+            return profileId
+        }
+        // Must be a real profile: an unknown id would otherwise pass the
+        // default all-profiles scope and create a fresh cookie jar.
+        if (vm.profiles.value.none { it.id == profileId }) {
+            throw McpToolException("Profile not found: $profileId")
         }
         if (!McpSettings.profileInScope(profileId)) {
             throw McpToolException("Profile $profileId is not in MCP scope.")
         }
+        // Same lock gate as switch_profile: cookie tools must not read or
+        // write a device-auth locked profile's session jar.
+        if (vm.mcpProfileLocked(profileId)) {
+            throw McpToolException("Profile $profileId is device-auth locked; unlock it in the app first. MCP never bypasses the lock.")
+        }
         return profileId
+    }
+
+    /** Cookie tools operate on http(s) URLs only; returns the URL host. */
+    private fun requireCookieUrl(url: String): String {
+        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        val host = uri?.host?.lowercase()
+        if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
+            throw McpToolException("Cookie url must be an http(s) URL with a host: $url")
+        }
+        return host
     }
 
     private fun requireCookiesOptIn() {
@@ -380,6 +424,7 @@ object McpTools {
             vm.activeTabState.value?.url?.takeIf { it.isNotBlank() }
                 ?: throw McpToolException("url is required (no active tab URL).")
         }
+        requireCookieUrl(url)
         val cookies = onMain {
             val manager = WebViewProfileManager.cookieManagerFor(profileId)
             manager.flush()
@@ -416,10 +461,20 @@ object McpTools {
         requireCookiesOptIn()
         val profileId = cookieProfileId(args)
         val url = args.optString("url").ifBlank { throw McpToolException("url is required") }
+        val urlHost = requireCookieUrl(url)
         val cookies = args.optJSONArray("cookies") ?: throw McpToolException("cookies array is required")
         if (cookies.length() > 200) throw McpToolException("At most 200 cookies per call.")
         val setStrings = (0 until cookies.length()).map { i ->
             val c = cookies.optJSONObject(i) ?: throw McpToolException("cookies[$i] is not an object")
+            // Domain attribute must cover the URL host (same rule as the
+            // cookie-editor import): no planting cookies for foreign sites.
+            val domainAttr = c.optString("domain").takeIf { it.isNotBlank() }
+            if (domainAttr != null) {
+                val d = domainAttr.trim().lowercase().removePrefix(".")
+                if (urlHost != d && !urlHost.endsWith(".$d")) {
+                    throw McpToolException("cookies[$i]: domain $domainAttr does not cover $urlHost")
+                }
+            }
             try {
                 UserScriptCookies.buildSetCookie(
                     name = c.optString("name"),

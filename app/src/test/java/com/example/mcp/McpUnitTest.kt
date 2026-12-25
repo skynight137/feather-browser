@@ -60,13 +60,39 @@ class McpUnitTest {
         assertNull(body)
     }
 
+    private fun newSession(): String {
+        val (_, _, session) = McpServer.dispatch(
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}""",
+            null
+        ) { _, _ -> JSONObject() }
+        return session!!
+    }
+
+    @Test
+    fun toolsRequireIssuedSession() {
+        val (noSessionStatus, _, _) = McpServer.dispatch(
+            """{"jsonrpc":"2.0","id":3,"method":"tools/list"}""", null
+        ) { _, _ -> JSONObject() }
+        assertEquals(404, noSessionStatus)
+
+        val (forgedStatus, _, _) = McpServer.dispatch(
+            """{"jsonrpc":"2.0","id":4,"method":"tools/list"}""", "forged-session"
+        ) { _, _ -> JSONObject() }
+        assertEquals(404, forgedStatus)
+
+        val (okStatus, _, _) = McpServer.dispatch(
+            """{"jsonrpc":"2.0","id":5,"method":"tools/list"}""", newSession()
+        ) { _, _ -> JSONObject() }
+        assertEquals(200, okStatus)
+    }
+
     @Test
     fun toolsCallRoutesNameAndArguments() {
         var seenName: String? = null
         var seenUrl: String? = null
         val (_, body, _) = McpServer.dispatch(
             """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"navigate","arguments":{"url":"https://example.com"}}}""",
-            "sess"
+            newSession()
         ) { name, args ->
             seenName = name
             seenUrl = args.optString("url")
@@ -80,7 +106,7 @@ class McpUnitTest {
     @Test
     fun unknownMethodAndParseError() {
         val (_, body, _) = McpServer.dispatch(
-            """{"jsonrpc":"2.0","id":2,"method":"nope"}""", null
+            """{"jsonrpc":"2.0","id":2,"method":"nope"}""", newSession()
         ) { _, _ -> JSONObject() }
         assertEquals(-32601, JSONObject(body!!).getJSONObject("error").getInt("code"))
 

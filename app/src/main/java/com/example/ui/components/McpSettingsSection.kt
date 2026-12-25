@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +51,11 @@ fun McpSettingsSection() {
     val state by McpSettings.state.collectAsState()
     var token by remember { mutableStateOf<String?>(null) }
     var showQr by remember { mutableStateOf(false) }
+    // The persistent notification is the visible "remotely controllable"
+    // signal; ask for permission when enabling so it actually shows.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
     val profiles = remember(state) {
         McpRegistry.viewModel()?.profiles?.value ?: emptyList()
     }
@@ -82,6 +89,9 @@ fun McpSettingsSection() {
             onChange = { enabled ->
                 McpSettings.setEnabled(enabled)
                 if (enabled) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     token = McpSettings.token()
                     McpService.start(context)
                 } else {

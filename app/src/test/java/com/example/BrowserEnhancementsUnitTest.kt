@@ -33,14 +33,16 @@ class BrowserEnhancementsUnitTest {
      * coroutines can run) until it holds or the timeout expires.
      */
     private fun awaitCondition(description: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+        // nanoTime: Robolectric's idle() advances the shadow wall clock, which
+        // would burn a currentTimeMillis deadline in a few iterations.
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             if (condition()) return
             Thread.sleep(10)
         }
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Timed out waiting for: $description", condition())
+        println("AWAIT TIMEOUT: $description"); assertTrue("Timed out waiting for: $description", condition())
     }
 
     /** Isolate a ViewModel test from tabs persisted by earlier tests. */
