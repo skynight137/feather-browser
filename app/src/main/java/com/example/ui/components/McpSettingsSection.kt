@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -49,6 +48,7 @@ import com.example.mcp.McpService
 import com.example.mcp.McpSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -145,7 +145,6 @@ private fun McpCard(title: String, content: @Composable () -> Unit) {
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
-            shadowElevation = 2.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -291,28 +290,50 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
 }
 
 /**
- * Audit entries collect here only and render capped at 10 lines in a
- * fixed-height box: a per-request audit flush remeasures this block alone
- * and never changes its height, so scroll position/layout stays stable
- * under MCP load.
+ * Audit log is NOT rendered in Settings (Xi: export file only, cheaper).
+ * This card only offers SAF export + clear; no audit flow is collected
+ * here, so MCP requests never recompose or remeasure Settings.
  */
 @Composable
 private fun McpAuditCard() {
-    val audit by remember {
-        McpSettings.state.map { it.audit }.distinctUntilChanged()
-    }.collectAsState(initial = emptyList())
-    McpCard("MCP AUDIT LOG") {
-        Text("Latest ${audit.size} (showing ${minOf(audit.size, 10)})", fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(170.dp).clipToBounds()) {
-            if (audit.isEmpty()) {
-                Text("No MCP calls yet.", fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val joined = remember(audit) { audit.take(10).joinToString("\n") }
-                Text(joined, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 10)
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(McpSettings.auditExportText().toByteArray(Charsets.UTF_8))
+                        } ?: error("no output stream")
+                    }.isSuccess
+                }
+                Toast.makeText(
+                    context,
+                    if (ok) "Audit log exported" else "Audit log export failed",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
+        }
+    }
+    McpCard("MCP AUDIT LOG") {
+        Text(
+            "Audit entries are stored on device only and not shown here. " +
+                "Export them to a file when needed.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Button(onClick = { exportLauncher.launch("feather-mcp-audit.txt") }) {
+                Text("Export audit log")
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = {
+                McpSettings.clearAudit()
+                Toast.makeText(context, "Audit log cleared", Toast.LENGTH_SHORT).show()
+            }) { Text("Clear") }
         }
     }
 }

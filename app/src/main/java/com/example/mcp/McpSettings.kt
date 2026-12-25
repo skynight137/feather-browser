@@ -225,6 +225,28 @@ object McpSettings {
         prefs?.edit()?.putString("audit", JSONArray(next).toString())?.apply()
     }
 
+    /** Full audit log as plain text for file export (never rendered in UI). */
+    fun auditExportText(): String {
+        val pending = synchronized(auditLock) { pendingAudit.toList() }
+        val all = (pending + _state.value.audit).take(AUDIT_CAP)
+        return buildString {
+            appendLine("Feather MCP audit log (newest first, cap $AUDIT_CAP)")
+            if (all.isEmpty()) appendLine("No MCP calls recorded.")
+            else all.forEach { appendLine(it) }
+        }
+    }
+
+    fun auditCount(): Int = _state.value.audit.size
+
+    fun clearAudit() {
+        synchronized(auditLock) {
+            pendingAudit.clear()
+            auditFlush?.cancel(false)
+        }
+        update { it.copy(audit = emptyList()) }
+        prefs?.edit()?.remove("audit")?.apply()
+    }
+
     private fun loadAudit(p: SharedPreferences): List<String> {
         val raw = p.getString("audit", null) ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
