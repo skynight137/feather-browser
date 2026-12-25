@@ -65,6 +65,8 @@ import com.sky.browser.ui.theme.PrivateModePurple
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import androidx.core.net.toUri
+import androidx.core.graphics.toColorInt
 
 /**
  * Ergonomic Unified Bottom Command Bar for mobile browsing.
@@ -149,7 +151,7 @@ fun UnifiedBottomCommandBar(
         PrivateModePurple
     } else {
         try {
-            Color(android.graphics.Color.parseColor(currentProfile?.colorHex ?: "#3B82F6"))
+            Color((currentProfile?.colorHex ?: "#3B82F6").toColorInt())
         } catch (e: Exception) {
             MaterialTheme.colorScheme.primary
         }
@@ -995,7 +997,7 @@ fun UnifiedBottomCommandBar(
                                         "Search or type URL"
                                     } else {
                                         try {
-                                            val uri = android.net.Uri.parse(url)
+                                            val uri = android.net.url.toUri()
                                             uri.host ?: activeTab?.title?.takeIf { it.isNotBlank() } ?: url
                                         } catch (e: Exception) {
                                             activeTab?.title?.takeIf { it.isNotBlank() } ?: url

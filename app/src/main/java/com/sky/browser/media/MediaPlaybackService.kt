@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
@@ -876,7 +877,7 @@ class MediaPlaybackService : Service() {
         val maxSide = 512
         if (cropped.width <= maxSide) return cropped
         return try {
-            Bitmap.createScaledBitmap(cropped, maxSide, maxSide, true)
+            cropped.scale(maxSide, maxSide)
         } catch (e: Exception) {
             cropped
         }

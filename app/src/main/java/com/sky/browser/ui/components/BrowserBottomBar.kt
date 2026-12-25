@@ -31,6 +31,7 @@ import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.ui.theme.SkyDimensions
 import com.sky.browser.ui.theme.SkyShapes
 import com.sky.browser.ui.theme.PrivateModePurple
+import androidx.core.graphics.toColorInt
 
 @Composable
 fun BrowserBottomBar(
@@ -55,7 +56,7 @@ fun BrowserBottomBar(
         PrivateModePurple
     } else {
         try {
-            Color(android.graphics.Color.parseColor(currentProfile?.colorHex ?: "#3B82F6"))
+            Color((currentProfile?.colorHex ?: "#3B82F6").toColorInt())
         } catch (e: Exception) {
             MaterialTheme.colorScheme.primary
         }

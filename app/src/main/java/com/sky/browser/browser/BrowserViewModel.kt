@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import androidx.core.net.toUri
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
@@ -1862,7 +1863,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         ) {
             return
         }
-        val uri = runCatching { Uri.parse(pageUrl) }.getOrNull() ?: return
+        val uri = runCatching { pageUrl.toUri() }.getOrNull() ?: return
         val host = uri.host ?: return
         val faviconUrl = buildString {
             append(uri.scheme).append("://").append(host)
@@ -2086,7 +2087,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ?: UrlUtils.extractDomain(cleanUrl).ifBlank { "Website" }
 
         try {
-            val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+            val launchIntent = Intent(Intent.ACTION_VIEW, cleanUrl.toUri()).apply {
                 setPackage(context.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
@@ -2179,7 +2180,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val progress = HashMap<Long, DownloadProgressInfo>()
             items.forEach { item ->
                 val downloadId = runCatching {
-                    ContentUris.parseId(Uri.parse(item.fileUri))
+                    ContentUris.parseId(item.fileUri.toUri())
                 }.getOrNull() ?: return@forEach
 
                 var nextStatus: String? = null
@@ -2258,7 +2259,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun openDownloadedFile(item: DownloadItem) {
         try {
             var resolvedUri: Uri? = null
-            val storedUri = item.fileUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val storedUri = item.fileUri?.let { runCatching { it.toUri() }.getOrNull() }
             val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
 
             // Built-in downloads are stored as a DownloadManager content URI.
@@ -2308,7 +2309,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            val targetUri = resolvedUri ?: storedUri ?: Uri.parse(item.url)
+            val targetUri = resolvedUri ?: storedUri ?: item.url.toUri()
             val isLocalOfflineArchive = targetUri.scheme == "file" &&
                 (item.filename.endsWith(".mht", ignoreCase = true) ||
                     item.filename.endsWith(".mhtml", ignoreCase = true) ||
@@ -2340,7 +2341,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     /** Opens tel:/mailto:/sms:/geo: links in the matching system app. */
     fun openExternalScheme(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
@@ -2544,7 +2545,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (downloadProvider.value == DownloadProvider.EXTERNAL_APP) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(Uri.parse(url), resolvedMimeType)
+                    setDataAndType(url.toUri(), resolvedMimeType)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, context.packageName)
                     // Forward UA + cookies + referer; honoring them is up to
@@ -2577,7 +2578,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
 
         try {
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
+            val request = DownloadManager.Request(url.toUri()).apply {
                 setMimeType(resolvedMimeType)
                 if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
                 cookie?.let { addRequestHeader("Cookie", it) }
@@ -2591,7 +2592,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             // DownloadManager does not expose its base content URI in the public SDK.
             // Its per-app download records use content://downloads/my_downloads/<id>.
             val downloadUri = ContentUris.withAppendedId(
-                Uri.parse("content://downloads/my_downloads"),
+                "content://downloads/my_downloads".toUri(),
                 downloadId
             )
 

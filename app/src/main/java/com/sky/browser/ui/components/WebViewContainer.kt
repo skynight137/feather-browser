@@ -52,6 +52,8 @@ import com.sky.browser.userscripts.SkyUserScriptBridge
 import com.sky.browser.userscripts.UserScriptEngine
 import com.sky.browser.userscripts.UserScriptManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.net.toUri
+import androidx.core.graphics.toColorInt
 
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
@@ -1368,7 +1370,7 @@ fun WebViewContainer(
                                     handler?.cancel()
                                     return
                                 }
-                                val host = try { Uri.parse(failingUrl).host ?: failingUrl } catch (e: Exception) { failingUrl }
+                                val host = try { failingUrl.toUri().host ?: failingUrl } catch (e: Exception) { failingUrl }
                                 val reason = when (error?.primaryError) {
                                     SslError.SSL_EXPIRED -> "The certificate has expired."
                                     SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
@@ -1474,7 +1476,7 @@ fun WebViewContainer(
                         )
 
                         // Set opaque background matching current theme to avoid transparent surface compositor overhead
-                        val initialBgColor = if (effectiveDark) android.graphics.Color.parseColor("#121212") else android.graphics.Color.WHITE
+                        val initialBgColor = if (effectiveDark) "#121212".toColorInt() else android.graphics.Color.WHITE
                         setBackgroundColor(initialBgColor)
 
                         // High refresh rate (90Hz/120Hz) nested scrolling optimization
@@ -1619,9 +1621,7 @@ fun WebViewContainer(
                                 safeBrowsingEnabled = true
                             }
 
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            }
                         }
 
                         // Cookie Policy (applied to this WebView's profile, not to the
@@ -1897,16 +1897,8 @@ fun WebViewContainer(
                                 super.onReceivedError(view, request, error)
                                 if (request?.isForMainFrame == true) {
                                     val failingUrl = request.url.toString()
-                                    val errCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                        error?.errorCode ?: -1
-                                    } else {
-                                        -1
-                                    }
-                                    val description = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                        error?.description?.toString() ?: "ERR_CONNECTION_FAILED"
-                                    } else {
-                                        "ERR_CONNECTION_FAILED"
-                                    }
+                                    val errCode = error?.errorCode ?: -1
+                                    val description = error?.description?.toString() ?: "ERR_CONNECTION_FAILED"
 
                                     val fallbackUrl = viewModel.getHttpsFallbackUrl(
                                         tabId = tabId,
@@ -2139,7 +2131,7 @@ fun WebViewContainer(
 
                                 // Handle tel:, mailto:, sms:, market:, etc.
                                 try {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()).apply {
                                         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                     context.startActivity(intent)
@@ -2221,7 +2213,7 @@ fun WebViewContainer(
                                     opened = true
                                     try {
                                         val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW, Uri.parse(url)
+                                            android.content.Intent.ACTION_VIEW, url.toUri()
                                         ).apply {
                                             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
@@ -2565,7 +2557,7 @@ fun WebViewContainer(
                     // The WebView itself is recreated when the theme flips (see key() above) so
                     // `prefers-color-scheme` re-resolves; here we only keep the background color
                     // and algorithmic darkening in sync between recompositions.
-                    val targetBg = if (effectiveDark) android.graphics.Color.parseColor("#121212") else android.graphics.Color.WHITE
+                    val targetBg = if (effectiveDark) "#121212".toColorInt() else android.graphics.Color.WHITE
                     webView.setBackgroundColor(targetBg)
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

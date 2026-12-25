@@ -3,7 +3,6 @@ package com.sky.browser.privacy
 import android.app.DownloadManager
 import android.content.ContentUris
 import android.content.Context
-import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -12,11 +11,12 @@ import com.sky.browser.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.core.net.toUri
 
 class PrivacyManager(private val context: Context, private val database: AppDatabase) {
 
     private fun removeDownloadFile(fileUri: String?) {
-        val uri = fileUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
+        val uri = fileUri?.let { runCatching { it.toUri() }.getOrNull() } ?: return
         if (uri.scheme == "file") {
             val path = uri.path
             if (!path.isNullOrBlank()) {

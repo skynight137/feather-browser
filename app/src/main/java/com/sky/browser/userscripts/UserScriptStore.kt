@@ -40,6 +40,8 @@ import java.net.URL
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import androidx.core.net.toUri
+import androidx.core.content.edit
 
 /**
  * Owns installed userscripts: Room persistence, dependency fetching/caching,
@@ -96,7 +98,7 @@ object UserScriptManager {
 
     fun setMasterEnabled(enabled: Boolean) {
         _masterEnabled.value = enabled
-        appContext?.let { prefs(it).edit().putBoolean(KEY_MASTER_ENABLED, enabled).apply() }
+        appContext?.let { prefs(it).edit { putBoolean(KEY_MASTER_ENABLED, enabled) } }
         rebuild(_scripts.value)
     }
 
@@ -245,9 +247,7 @@ object UserScriptManager {
         // Consent was granted to that script identity; a reinstall re-asks.
         appContext?.let { ctx ->
             val granted = prefs(ctx).getStringSet(KEY_COOKIE_CONSENT, emptySet()) ?: emptySet()
-            prefs(ctx).edit()
-                .putStringSet(KEY_COOKIE_CONSENT, granted.filter { !it.startsWith("${script.id}|") }.toSet())
-                .apply()
+            prefs(ctx).edit { putStringSet(KEY_COOKIE_CONSENT, granted.filter { !it.startsWith("${script.id}|") }.toSet()) }
         }
     }
 
@@ -394,7 +394,7 @@ object UserScriptManager {
         val granted = (prefs(ctx).getStringSet(KEY_COOKIE_CONSENT, emptySet()) ?: emptySet())
             .toMutableSet()
         granted += "$scriptId|$profileId|$origin"
-        prefs(ctx).edit().putStringSet(KEY_COOKIE_CONSENT, granted).apply()
+        prefs(ctx).edit { putStringSet(KEY_COOKIE_CONSENT, granted) }
     }
 
     internal fun daoOrNull(): UserScriptDao? = dao
@@ -747,7 +747,7 @@ class SkyUserScriptBridge(
         // cookies of site B, and a script may only touch cookies for the
         // host of the page it is running on.
         val nativePageUrl = pageUrlSnapshot
-        val pageUri = runCatching { Uri.parse(nativePageUrl) }.getOrNull()
+        val pageUri = runCatching { nativePageUrl.toUri() }.getOrNull()
         val pageHost = pageUri?.host?.lowercase()
         if (pageHost.isNullOrBlank()) {
             deliverCookie(requestId, null, "No page origin available")
@@ -755,7 +755,7 @@ class SkyUserScriptBridge(
         }
         val details = runCatching { JSONObject(detailsJson) }.getOrNull()
         val targetUrl = details?.optString("url")?.takeIf { it.isNotBlank() } ?: nativePageUrl
-        val targetHost = runCatching { Uri.parse(targetUrl).host?.lowercase() }.getOrNull()
+        val targetHost = runCatching { targetUrl.toUri().host?.lowercase() }.getOrNull()
         if (targetHost != pageHost) {
             deliverCookie(
                 requestId, null,
@@ -836,7 +836,7 @@ class SkyUserScriptBridge(
                         if (header.isNullOrBlank()) {
                             // Some jars only answer for the origin root.
                             val origin = runCatching {
-                                val u = Uri.parse(url)
+                                val u = url.toUri()
                                 "${u.scheme}://${u.host}/"
                             }.getOrNull()
                             if (origin != null && origin != url) {
@@ -869,7 +869,7 @@ class SkyUserScriptBridge(
                             )
                         }
                         if (array.length() == 0) {
-                            toast("GM_cookie: no cookies for ${Uri.parse(url).host}")
+                            toast("GM_cookie: no cookies for ${url.toUri().host}")
                         }
                         deliverCookie(requestId, array.toString(), null)
                     }

@@ -8,6 +8,7 @@ import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.core.content.edit
 
 /**
  * Thin, feature-gated wrapper around WebKit's multi-profile APIs.
@@ -320,7 +321,7 @@ object WebViewProfileManager {
         try {
             val current = pendingDeletions(context).toMutableSet()
             if (current.add(name)) {
-                prefs(context).edit().putStringSet(KEY_PENDING_DELETIONS, current).apply()
+                prefs(context).edit { putStringSet(KEY_PENDING_DELETIONS, current) }
             }
         } catch (t: Throwable) { }
     }
@@ -329,7 +330,7 @@ object WebViewProfileManager {
         try {
             val current = pendingDeletions(context).toMutableSet()
             if (current.remove(name)) {
-                prefs(context).edit().putStringSet(KEY_PENDING_DELETIONS, current).apply()
+                prefs(context).edit { putStringSet(KEY_PENDING_DELETIONS, current) }
             }
         } catch (t: Throwable) { }
     }

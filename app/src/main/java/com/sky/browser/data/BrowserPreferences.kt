@@ -8,6 +8,7 @@ import com.sky.browser.browser.HttpsMode
 import com.sky.browser.browser.NewTabStyle
 import com.sky.browser.browser.ReaderTheme
 import com.sky.browser.browser.SearchEngine
+import androidx.core.content.edit
 
 class BrowserPreferences(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -43,7 +44,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setTotalBlockedCount(count: Long) {
-        prefs.edit().putLong(KEY_TOTAL_BLOCKED_COUNT, count).apply()
+        prefs.edit { putLong(KEY_TOTAL_BLOCKED_COUNT, count) }
     }
 
     fun getTotalTrackersBlocked(): Long {
@@ -51,7 +52,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setTotalTrackersBlocked(count: Long) {
-        prefs.edit().putLong(KEY_TOTAL_TRACKERS_BLOCKED, count).apply()
+        prefs.edit { putLong(KEY_TOTAL_TRACKERS_BLOCKED, count) }
     }
 
     fun getTotalAdsBlocked(): Long {
@@ -59,15 +60,11 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setTotalAdsBlocked(count: Long) {
-        prefs.edit().putLong(KEY_TOTAL_ADS_BLOCKED, count).apply()
+        prefs.edit { putLong(KEY_TOTAL_ADS_BLOCKED, count) }
     }
 
     fun resetPrivacyStats() {
-        prefs.edit()
-            .putLong(KEY_TOTAL_BLOCKED_COUNT, 0L)
-            .putLong(KEY_TOTAL_TRACKERS_BLOCKED, 0L)
-            .putLong(KEY_TOTAL_ADS_BLOCKED, 0L)
-            .apply()
+        prefs.edit { putLong(KEY_TOTAL_BLOCKED_COUNT, 0L); putLong(KEY_TOTAL_TRACKERS_BLOCKED, 0L); putLong(KEY_TOTAL_ADS_BLOCKED, 0L) }
     }
 
     fun getToolbarPosition(): com.sky.browser.browser.ToolbarPosition {
@@ -80,7 +77,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setToolbarPosition(pos: com.sky.browser.browser.ToolbarPosition) {
-        prefs.edit().putString(KEY_TOOLBAR_POSITION, pos.name).apply()
+        prefs.edit { putString(KEY_TOOLBAR_POSITION, pos.name) }
     }
 
     fun wereDefaultShortcutsSeeded(profileId: String): Boolean =
@@ -90,7 +87,7 @@ class BrowserPreferences(context: Context) {
         prefs.getBoolean(KEY_LEGACY_PROFILE_CLEANUP_DONE, false)
 
     fun markLegacyProfileCleanupDone() {
-        prefs.edit().putBoolean(KEY_LEGACY_PROFILE_CLEANUP_DONE, true).apply()
+        prefs.edit { putBoolean(KEY_LEGACY_PROFILE_CLEANUP_DONE, true) }
     }
 
     fun markDefaultShortcutsSeeded(profileId: String) {
@@ -98,7 +95,7 @@ class BrowserPreferences(context: Context) {
             ?.toMutableSet()
             ?: mutableSetOf()
         seeded += profileId
-        prefs.edit().putStringSet(KEY_INITIALIZED_SHORTCUT_PROFILES, seeded).apply()
+        prefs.edit { putStringSet(KEY_INITIALIZED_SHORTCUT_PROFILES, seeded) }
     }
 
     fun isWeatherOnNewTab(): Boolean {
@@ -106,7 +103,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setWeatherOnNewTab(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WEATHER_ON_NEW_TAB, enabled).apply()
+        prefs.edit { putBoolean(KEY_WEATHER_ON_NEW_TAB, enabled) }
     }
 
     fun isWeatherFahrenheit(): Boolean {
@@ -114,7 +111,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setWeatherFahrenheit(fahrenheit: Boolean) {
-        prefs.edit().putBoolean(KEY_WEATHER_FAHRENHEIT, fahrenheit).apply()
+        prefs.edit { putBoolean(KEY_WEATHER_FAHRENHEIT, fahrenheit) }
     }
 
     fun getSearchEngine(): SearchEngine {
@@ -127,7 +124,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setSearchEngine(engine: SearchEngine) {
-        prefs.edit().putString(KEY_SEARCH_ENGINE, engine.name).apply()
+        prefs.edit { putString(KEY_SEARCH_ENGINE, engine.name) }
     }
 
     fun getThemeMode(): AppThemeMode {
@@ -140,7 +137,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setThemeMode(mode: AppThemeMode) {
-        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        prefs.edit { putString(KEY_THEME_MODE, mode.name) }
     }
 
     fun getUseMaterialYou(): Boolean {
@@ -148,7 +145,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setUseMaterialYou(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_USE_MATERIAL_YOU, enabled).apply()
+        prefs.edit { putBoolean(KEY_USE_MATERIAL_YOU, enabled) }
     }
 
     fun getNewTabStyle(): NewTabStyle {
@@ -161,7 +158,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setNewTabStyle(style: NewTabStyle) {
-        prefs.edit().putString(KEY_NEW_TAB_STYLE, style.name).apply()
+        prefs.edit { putString(KEY_NEW_TAB_STYLE, style.name) }
     }
 
 
@@ -178,7 +175,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setHttpsMode(mode: HttpsMode) {
-        prefs.edit().putString(KEY_HTTPS_MODE, mode.name).apply()
+        prefs.edit { putString(KEY_HTTPS_MODE, mode.name) }
     }
 
 
@@ -193,7 +190,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setDownloadProvider(provider: DownloadProvider) {
-        prefs.edit().putString(KEY_DOWNLOAD_PROVIDER, provider.name).apply()
+        prefs.edit { putString(KEY_DOWNLOAD_PROVIDER, provider.name) }
     }
 
     fun isStripTrackingParamsEnabled(): Boolean {
@@ -201,7 +198,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setStripTrackingParamsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_STRIP_TRACKING_PARAMS, enabled).apply()
+        prefs.edit { putBoolean(KEY_STRIP_TRACKING_PARAMS, enabled) }
     }
 
     fun isSendPrivacySignalsEnabled(): Boolean {
@@ -209,7 +206,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setSendPrivacySignalsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SEND_PRIVACY_SIGNALS, enabled).apply()
+        prefs.edit { putBoolean(KEY_SEND_PRIVACY_SIGNALS, enabled) }
     }
 
     fun isHideCookieBannersEnabled(): Boolean {
@@ -217,7 +214,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setHideCookieBannersEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_COOKIE_BANNERS, enabled).apply()
+        prefs.edit { putBoolean(KEY_HIDE_COOKIE_BANNERS, enabled) }
     }
 
     fun getDefaultTextZoom(): Int {
@@ -225,7 +222,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setDefaultTextZoom(zoomPercent: Int) {
-        prefs.edit().putInt(KEY_DEFAULT_TEXT_ZOOM, zoomPercent.coerceIn(50, 200)).apply()
+        prefs.edit { putInt(KEY_DEFAULT_TEXT_ZOOM, zoomPercent.coerceIn(50, 200)) }
     }
 
     /** Last active normal profile, restored on restart (validated by caller). */
@@ -233,7 +230,7 @@ class BrowserPreferences(context: Context) {
         prefs.getString(KEY_LAST_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
 
     fun setLastProfileId(profileId: String) {
-        prefs.edit().putString(KEY_LAST_PROFILE_ID, profileId).apply()
+        prefs.edit { putString(KEY_LAST_PROFILE_ID, profileId) }
     }
 
     fun getReaderTheme(): ReaderTheme {
@@ -246,19 +243,19 @@ class BrowserPreferences(context: Context) {
     }
 
     fun setReaderTheme(theme: ReaderTheme) {
-        prefs.edit().putString(KEY_READER_THEME, theme.name).apply()
+        prefs.edit { putString(KEY_READER_THEME, theme.name) }
     }
 
     fun getReaderFontSize(): Int = prefs.getInt(KEY_READER_FONT_SIZE, 18).coerceIn(12, 28)
 
     fun setReaderFontSize(size: Int) {
-        prefs.edit().putInt(KEY_READER_FONT_SIZE, size.coerceIn(12, 28)).apply()
+        prefs.edit { putInt(KEY_READER_FONT_SIZE, size.coerceIn(12, 28)) }
     }
 
     fun isReaderSerif(): Boolean = prefs.getBoolean(KEY_READER_IS_SERIF, true)
 
     fun setReaderSerif(isSerif: Boolean) {
-        prefs.edit().putBoolean(KEY_READER_IS_SERIF, isSerif).apply()
+        prefs.edit { putBoolean(KEY_READER_IS_SERIF, isSerif) }
     }
 }
 

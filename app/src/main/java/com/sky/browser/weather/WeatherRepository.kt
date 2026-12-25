@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import androidx.core.content.edit
 
 class WeatherRepository(
     context: Context,
@@ -113,7 +114,7 @@ class WeatherRepository(
                 put("weatherIcon", weather.weatherIcon.name)
                 put("timestamp", weather.timestamp)
             }
-            sharedPrefs.edit().putString(KEY_CACHED_WEATHER, json.toString()).apply()
+            sharedPrefs.edit { putString(KEY_CACHED_WEATHER, json.toString()) }
         } catch (e: Exception) {
             // Safe ignore
         }
@@ -152,7 +153,7 @@ class WeatherRepository(
                 put("lon", loc.longitude)
                 put("timestamp", loc.timestamp)
             }
-            sharedPrefs.edit().putString(KEY_CACHED_LOCATION, json.toString()).apply()
+            sharedPrefs.edit { putString(KEY_CACHED_LOCATION, json.toString()) }
         } catch (e: Exception) {
             // Safe ignore
         }

@@ -6,6 +6,7 @@ Store metadata follows the fastlane layout F-Droid reads from the app repo:
 fastlane/metadata/android/en-US/
   title.txt  short_description.txt  full_description.txt
   images/icon.png (512x512)  images/featureGraphic.png
+  images/phoneScreenshots/{1,2,3}.png
   changelogs/<versionCode>.txt   # 226 = v1.1.0, 227 = v1.1.1
 ```
 
@@ -23,6 +24,5 @@ Submission facts for the fdroiddata recipe:
   their signing setup or a debug/unsigned variant decision before submission.
 - Tags: `vX.Y.Z` on GitHub Releases, single APK asset
   `Sky-Browser-vX.Y.Z.apk` + `.sha256` (also Obtainium-ready).
-- Screenshots: not yet captured for the store listing — TODO before
-  submitting (phone screenshots into
-  `fastlane/metadata/android/en-US/images/phoneScreenshots/`).
+- Screenshots: `images/phoneScreenshots/1.png` (home), `2.png` (menu),
+  `3.png` (settings) — 720x1280 emulator captures, 2026-12-26.

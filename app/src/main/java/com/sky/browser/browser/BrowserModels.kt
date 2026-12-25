@@ -1,8 +1,8 @@
 package com.sky.browser.browser
 
-import android.net.Uri
 import java.net.IDN
 import java.net.URLEncoder
+import androidx.core.net.toUri
 
 enum class SearchEngine(val displayName: String, val searchUrl: String) {
     GOOGLE("Google", "https://www.google.com/search?q="),
@@ -538,7 +538,7 @@ object UrlUtils {
 
     fun extractDomain(url: String): String {
         return try {
-            val uri = Uri.parse(url)
+            val uri = url.toUri()
             uri.host ?: url
         } catch (e: Exception) {
             url
@@ -579,7 +579,7 @@ object UrlUtils {
     fun applyHttpsMode(url: String, mode: HttpsMode): String? {
         if (!url.startsWith("http://", ignoreCase = true)) return url
         // Localhost/LAN dev servers rarely have TLS; never upgrade or block them.
-        val host = try { Uri.parse(url).host } catch (e: Exception) { null }
+        val host = try { url.toUri().host } catch (e: Exception) { null }
         if (isLocalOrLanHost(host)) return url
         return when (mode) {
             HttpsMode.NORMAL -> url

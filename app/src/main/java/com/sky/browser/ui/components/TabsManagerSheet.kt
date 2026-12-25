@@ -40,6 +40,7 @@ import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.data.model.BrowserTab
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.core.graphics.toColorInt
 
 @Composable
 fun TabsManagerScreen(
@@ -68,7 +69,7 @@ fun TabsManagerScreen(
 
     val profileColor = if (isPrivateMode) Color(0xFF9333EA) else {
         try {
-            Color(android.graphics.Color.parseColor(currentProfile?.colorHex ?: "#3B82F6"))
+            Color((currentProfile?.colorHex ?: "#3B82F6").toColorInt())
         } catch (e: Exception) {
             MaterialTheme.colorScheme.primary
         }
@@ -159,7 +160,7 @@ fun TabsManagerScreen(
                             items(profiles, key = { it.id }) { prof ->
                                 val isProfActive = !isPrivateMode && prof.id == currentProfile?.id
                                 val profColor = try {
-                                    Color(android.graphics.Color.parseColor(prof.colorHex))
+                                    Color(prof.colorHex.toColorInt())
                                 } catch (e: Exception) {
                                     MaterialTheme.colorScheme.primary
                                 }

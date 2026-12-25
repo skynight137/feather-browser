@@ -43,6 +43,7 @@ import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.privacy.ContentBlocker
 import com.sky.browser.weather.WeatherUiState
 import kotlin.math.abs
+import androidx.core.graphics.toColorInt
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -77,7 +78,7 @@ fun NewTabPage(
 
     val profileColor = if (isPrivateMode) Color(0xFF9333EA) else {
         try {
-            Color(android.graphics.Color.parseColor(currentProfile?.colorHex ?: "#3B82F6"))
+            Color((currentProfile?.colorHex ?: "#3B82F6").toColorInt())
         } catch (e: Exception) {
             MaterialTheme.colorScheme.primary
         }

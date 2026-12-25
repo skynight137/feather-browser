@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     params.preferredRefreshRate = maxRefresh
                     window.attributes = params
                 }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            } else {
                 @Suppress("DEPRECATION")
                 val currentDisplay = windowManager.defaultDisplay
                 val maxRefresh = currentDisplay?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f

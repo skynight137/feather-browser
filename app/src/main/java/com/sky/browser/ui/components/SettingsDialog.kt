@@ -903,7 +903,7 @@ fun SettingsScreen(
                                         }
                                         if (intent != null) roleLauncher.launch(intent)
                                     }
-                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                } else {
                                     context.startActivity(
                                         android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
                                     )

@@ -1,9 +1,9 @@
 package com.sky.browser.privacy
 
-import android.net.Uri
 import java.net.URI
 import java.net.URLDecoder
 import java.util.concurrent.atomic.AtomicInteger
+import androidx.core.net.toUri
 
 /**
  * Lightweight, zero-dependency URL Tracking Parameter Sanitizer.
@@ -276,7 +276,7 @@ object UrlSanitizer {
             URI(baseUrl).host?.lowercase().orEmpty()
         } catch (_: Throwable) {
             try {
-                Uri.parse(baseUrl).host?.lowercase().orEmpty()
+                baseUrl.toUri().host?.lowercase().orEmpty()
             } catch (_: Throwable) {
                 val afterScheme = baseUrl.substringAfter("://", "")
                 afterScheme.substringBefore('/').substringBefore(':').lowercase()

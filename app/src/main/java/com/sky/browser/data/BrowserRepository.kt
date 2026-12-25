@@ -3,13 +3,13 @@ package com.sky.browser.data
 import android.app.DownloadManager
 import android.content.ContentUris
 import android.content.Context
-import android.net.Uri
 import com.sky.browser.data.model.*
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import androidx.core.net.toUri
 
 class BrowserRepository(
     private val database: AppDatabase,
@@ -27,7 +27,7 @@ class BrowserRepository(
     }
 
     private fun removeOwnedDownloadFile(item: DownloadItem) {
-        val uri = item.fileUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
+        val uri = item.fileUri?.let { runCatching { it.toUri() }.getOrNull() } ?: return
         if (uri.scheme == "file") {
             val path = uri.path
             if (!path.isNullOrBlank()) {

@@ -17,6 +17,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import androidx.core.content.edit
 
 /**
  * Persistent configuration for the embedded MCP server.
@@ -80,31 +81,31 @@ object McpSettings {
     }
 
     fun setEnabled(value: Boolean) {
-        requirePrefs().edit().putBoolean("enabled", value).apply()
+        requirePrefs().edit { putBoolean("enabled", value) }
         update { it.copy(enabled = value) }
     }
 
     fun setAllowEvaluateJs(value: Boolean) {
-        requirePrefs().edit().putBoolean("allow_evaluate_js", value).apply()
+        requirePrefs().edit { putBoolean("allow_evaluate_js", value) }
         update { it.copy(allowEvaluateJs = value) }
     }
 
     fun setAllowCookies(value: Boolean) {
-        requirePrefs().edit().putBoolean("allow_cookies", value).apply()
+        requirePrefs().edit { putBoolean("allow_cookies", value) }
         update { it.copy(allowCookies = value) }
     }
 
     fun setAllowPrivateTabs(value: Boolean) {
-        requirePrefs().edit().putBoolean("allow_private", value).apply()
+        requirePrefs().edit { putBoolean("allow_private", value) }
         update { it.copy(allowPrivateTabs = value) }
     }
 
     /** null restores "all non-private profiles". */
     fun setAllowedProfileIds(ids: Set<String>?) {
-        val edit = requirePrefs().edit()
-        if (ids == null) edit.remove("allowed_profiles")
-        else edit.putString("allowed_profiles", JSONArray(ids.toList()).toString())
-        edit.apply()
+        requirePrefs().edit {
+            if (ids == null) remove("allowed_profiles")
+            else putString("allowed_profiles", JSONArray(ids.toList()).toString())
+        }
         update { it.copy(allowedProfileIds = ids) }
     }
 
@@ -137,7 +138,7 @@ object McpSettings {
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        requirePrefs().edit().putString("token_enc", encrypt(token)).apply()
+        requirePrefs().edit { putString("token_enc", encrypt(token)) }
         cachedToken = token
         audit("token regenerated")
         return token
@@ -222,7 +223,7 @@ object McpSettings {
         }
         val next = (drained + _state.value.audit).take(AUDIT_CAP)
         update { it.copy(audit = next) }
-        prefs?.edit()?.putString("audit", JSONArray(next).toString())?.apply()
+        prefs?.edit { putString("audit", JSONArray(next).toString()) }
     }
 
     /** Full audit log as plain text for file export (never rendered in UI). */
@@ -244,7 +245,7 @@ object McpSettings {
             auditFlush?.cancel(false)
         }
         update { it.copy(audit = emptyList()) }
-        prefs?.edit()?.remove("audit")?.apply()
+        prefs?.edit { remove("audit") }
     }
 
     private fun loadAudit(p: SharedPreferences): List<String> {

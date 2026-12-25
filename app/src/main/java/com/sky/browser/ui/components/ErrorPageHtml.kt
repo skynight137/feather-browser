@@ -1,6 +1,7 @@
 package com.sky.browser.ui.components
 
 import java.net.URLEncoder
+import androidx.core.net.toUri
 
 object ErrorPageHtml {
 
@@ -16,7 +17,7 @@ object ErrorPageHtml {
         searchQueryUrl: String = ""
     ): String {
         val domain = try {
-            val uri = android.net.Uri.parse(failingUrl)
+            val uri = android.net.failingUrl.toUri()
             uri.host ?: failingUrl
         } catch (e: Exception) {
             failingUrl

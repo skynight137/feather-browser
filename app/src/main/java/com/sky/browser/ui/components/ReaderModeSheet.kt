@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.sky.browser.browser.ReaderArticle
 import com.sky.browser.browser.ReaderTheme
 import java.util.Locale
+import androidx.core.graphics.toColorInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,7 +170,7 @@ fun ReaderModeSheet(
 
     val bgColor = remember(theme) {
         try {
-            Color(android.graphics.Color.parseColor(theme.bgHex))
+            Color(theme.bgHex.toColorInt())
         } catch (e: Exception) {
             Color.White
         }
@@ -177,7 +178,7 @@ fun ReaderModeSheet(
 
     val textColor = remember(theme) {
         try {
-            Color(android.graphics.Color.parseColor(theme.textHex))
+            Color(theme.textHex.toColorInt())
         } catch (e: Exception) {
             Color.Black
         }
@@ -323,8 +324,8 @@ fun ReaderModeSheet(
                                 ) {
                                     ReaderTheme.values().forEach { t ->
                                         val isSelected = t == theme
-                                        val tBg = try { Color(android.graphics.Color.parseColor(t.bgHex)) } catch (e: Exception) { Color.White }
-                                        val tText = try { Color(android.graphics.Color.parseColor(t.textHex)) } catch (e: Exception) { Color.Black }
+                                        val tBg = try { Color(t.bgHex.toColorInt()) } catch (e: Exception) { Color.White }
+                                        val tText = try { Color(t.textHex.toColorInt()) } catch (e: Exception) { Color.Black }
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = tBg,

@@ -1,6 +1,7 @@
 package com.sky.browser.mcp
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +14,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import androidx.core.net.toUri
 
 class McpToolException(message: String) : Exception(message)
 
@@ -388,7 +390,7 @@ object McpTools {
             var scale = minOf(1f, 720f / width)
             var bytes: ByteArray
             do {
-                val bitmap = Bitmap.createBitmap(
+                val bitmap = createBitmap(
                     (width * scale).toInt().coerceAtLeast(1),
                     (height * scale).toInt().coerceAtLeast(1),
                     Bitmap.Config.ARGB_8888
@@ -491,7 +493,7 @@ object McpTools {
 
     /** Cookie tools operate on http(s) URLs only; returns the URL host. */
     private fun requireCookieUrl(url: String): String {
-        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
+        val uri = runCatching { android.net.url.toUri() }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
         val host = uri?.host?.lowercase()
         if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
@@ -521,7 +523,7 @@ object McpTools {
             var header = manager.getCookie(url)
             if (header.isNullOrBlank()) {
                 val origin = runCatching {
-                    val u = android.net.Uri.parse(url)
+                    val u = android.net.url.toUri()
                     "${u.scheme}://${u.host}/"
                 }.getOrNull()
                 if (origin != null && origin != url) header = manager.getCookie(origin)

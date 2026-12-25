@@ -58,6 +58,7 @@ import com.sky.browser.data.model.HistoryItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import androidx.core.graphics.toColorInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,7 +175,7 @@ fun AddressBar(
 
     val profileColor = if (isPrivateMode) Color(0xFF9333EA) else {
         try {
-            Color(android.graphics.Color.parseColor(currentProfile?.colorHex ?: "#3B82F6"))
+            Color((currentProfile?.colorHex ?: "#3B82F6").toColorInt())
         } catch (e: Exception) {
             MaterialTheme.colorScheme.primary
         }

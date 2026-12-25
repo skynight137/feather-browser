@@ -30,6 +30,7 @@ import com.sky.browser.browser.FingerprintPreset
 import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.privacy.ProfileProxyManager
 import com.sky.browser.privacy.WebViewProfileManager
+import androidx.core.graphics.toColorInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,7 +129,7 @@ fun ProfileManagerDialog(
                 items(profiles, key = { it.id }) { profile ->
                     val isCurrent = profile.id == currentProfileId
                     val pColor = try {
-                        Color(android.graphics.Color.parseColor(profile.colorHex))
+                        Color(profile.colorHex.toColorInt())
                     } catch (e: Exception) {
                         MaterialTheme.colorScheme.primary
                     }
@@ -884,7 +885,7 @@ fun CreateProfileDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(colorOptions) { hex ->
-                        val color = Color(android.graphics.Color.parseColor(hex))
+                        val color = Color(hex.toColorInt())
                         val isSelected = selectedColor == hex
                         Box(
                             modifier = Modifier
