@@ -82,3 +82,16 @@ instantly. Limits that remain: page timers may be paused in the
 background, so async `evaluate_js` can time out (the error says so), and
 if the activity has been destroyed entirely, tools return a clear
 "Browser UI is not open" error — relaunch Sky and retry.
+
+Honest Android limits: the foreground service (persistent notification
+with a Stop action) keeps the process and WebViews alive while MCP is
+on, but it is a `dataSync` service — Android 15+ caps that type at
+~6 hours per day, after which the system stops it and the toggle must
+be flipped again. Doze/battery optimisation can defer network and
+throttle page timers in the background (async JS still runs, slower);
+exempting Sky from battery optimisation makes background driving
+reliable. If the user force-stops Sky or swipes it away and the
+activity is destroyed, tools return "Browser UI is not open" until Sky
+is relaunched. Screenshot of a background-created tab uses an
+offscreen measure/layout pass, so it renders at display size without
+the window.
