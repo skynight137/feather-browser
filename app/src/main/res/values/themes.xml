@@ -20,7 +20,7 @@
         which never had a system-wide dark mode for web content anyway.
     -->
     <!-- Base styles for API < 29; values-v29/themes.xml adds isLightTheme. -->
-    <style name="Theme.Feather.Web.Light" parent="Theme.MyApplication" />
+    <style name="Theme.Sky.Web.Light" parent="Theme.MyApplication" />
 
-    <style name="Theme.Feather.Web.Dark" parent="Theme.MyApplication" />
+    <style name="Theme.Sky.Web.Dark" parent="Theme.MyApplication" />
 </resources>

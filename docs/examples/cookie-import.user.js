@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Cookie Import
-// @namespace    feather.examples
+// @namespace    sky.examples
 // @version      1.2
 // @description  DEPRECATED, use cookie-editor.user.js — Import cookies for this site from pasted Cookie-Editor JSON, Header String, or Netscape cookies.txt (including HttpOnly)
 // @match        *://*/*
@@ -8,8 +8,8 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_notification
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
-// @downloadURL  https://raw.githubusercontent.com/skynight137/feather-browser/feat/userscripts/docs/examples/cookie-import.user.js
+// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-import.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-import.user.js
 // ==/UserScript==
 
 // DEPRECATED: export and import now live in one script,
@@ -26,7 +26,7 @@
 //                 include-subdomains, path, secure, expiry epoch, name,
 //                 value), # comment lines, #HttpOnly_ domain prefix;
 //                 expiry 0 imports as a session cookie
-// The Feather v1.2 wrapper { url, domain, exportedAt, cookies: [...] } is
+// The Sky v1.2 wrapper { url, domain, exportedAt, cookies: [...] } is
 // also accepted for backward compatibility. Attributes are passed through
 // when present and non-null; Header String carries name=value only. Import
 // is limited to the current site: cookies whose domain does not cover this

@@ -1,7 +1,7 @@
-# Feather MCP server
+# Sky MCP server
 
 Embedded [Model Context Protocol](https://modelcontextprotocol.io) server so an
-MCP client (Claude Code, etc.) can drive Feather over LAN/Tailscale.
+MCP client (Claude Code, etc.) can drive Sky over LAN/Tailscale.
 
 ## Enable
 
@@ -18,7 +18,7 @@ While running, a persistent notification shows with a Stop action.
 ## Client config
 
 ```bash
-claude mcp add --transport http feather http://<device-ip>:8931/mcp \
+claude mcp add --transport http sky http://<device-ip>:8931/mcp \
   --header "Authorization: Bearer <TOKEN>"
 ```
 
@@ -27,7 +27,7 @@ Or `mcp.json`:
 ```json
 {
   "mcpServers": {
-    "feather": {
+    "sky": {
       "type": "http",
       "url": "http://<device-ip>:8931/mcp",
       "headers": { "Authorization": "Bearer <TOKEN>" }

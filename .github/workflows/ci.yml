@@ -53,7 +53,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Feather-Browser-debug
+          name: Sky-Browser-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
           if-no-files-found: error

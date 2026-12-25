@@ -39,7 +39,7 @@ jobs:
         id: version_step
         run: |
           RUN_NUM="${{ github.run_number }}"
-          CALC_CODE=$((100 + RUN_NUM))
+          CALC_CODE=$((200 + RUN_NUM))
           
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
@@ -48,7 +48,7 @@ jobs:
             TAG="${{ inputs.tag_name }}"
             VER="${TAG#v}"
           else
-            VER="1.0.${CALC_CODE}"
+            VER="1.1.${RUN_NUM}"
             TAG="v${VER}"
           fi
           
@@ -153,7 +153,7 @@ jobs:
           TAG="${{ steps.version_step.outputs.tag }}"
           VER="${{ steps.version_step.outputs.version }}"
           mkdir -p release-assets
-          APK_NAME="Feather-Browser-${TAG}.apk"
+          APK_NAME="Sky-Browser-${TAG}.apk"
           FOUND_APK=$(find app/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
           if [ -z "$FOUND_APK" ]; then
             FOUND_APK=$(find . -name "*release*.apk" 2>/dev/null | head -n 1)
@@ -192,8 +192,12 @@ jobs:
           
           # Create release and upload all assets with GitHub CLI
           gh release create "${TAG}" release-assets/* \
-            --title "Feather Browser ${TAG}" \
-            --generate-notes \
+            --title "Sky Browser ${TAG}" \
+            --notes "Sky Browser ${TAG} (package com.sky.browser).
+
+          > **Migrating from Feather:** Sky is a rebrand with a new package name, so this is a clean install next to Feather — old Feather data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks from Feather first, then import in Sky.
+
+          Based on Feather Browser by aanneion (MIT), with user scripts, GM_cookie, and MCP server." \
             --latest \
             --target "${{ github.sha }}"
 

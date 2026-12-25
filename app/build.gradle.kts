@@ -76,14 +76,14 @@ if (requestedReleaseBuild) {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.sky.browser"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 110
   val envVersionName = System.getenv("APP_VERSION_NAME") ?: "1.0.110"
 
   defaultConfig {
-    applicationId = "apps.feather.browser"
+    applicationId = "com.sky.browser"
     minSdk = 24
     targetSdk = 36
     versionCode = envVersionCode

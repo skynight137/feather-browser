@@ -52,11 +52,11 @@
             </intent-filter>
         </activity>
         <service
-            android:name="com.example.media.MediaPlaybackService"
+            android:name="com.sky.browser.media.MediaPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <service
-            android:name="com.example.mcp.McpService"
+            android:name="com.sky.browser.mcp.McpService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

@@ -8,11 +8,11 @@
         explanation in values/themes.xml). Below API 29 the base styles apply
         and web content has no system dark mode to follow.
     -->
-    <style name="Theme.Feather.Web.Light" parent="Theme.MyApplication">
+    <style name="Theme.Sky.Web.Light" parent="Theme.MyApplication">
         <item name="android:isLightTheme">true</item>
     </style>
 
-    <style name="Theme.Feather.Web.Dark" parent="Theme.MyApplication">
+    <style name="Theme.Sky.Web.Dark" parent="Theme.MyApplication">
         <item name="android:isLightTheme">false</item>
     </style>
 </resources>

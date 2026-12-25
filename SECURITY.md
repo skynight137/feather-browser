@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security updates are actively provided for the following versions of Feather Browser:
+Security updates are actively provided for the following versions of Sky Browser:
 
 | Version | Supported          |
 | ------- | ------------------ |
@@ -11,7 +11,7 @@ Security updates are actively provided for the following versions of Feather Bro
 
 ## Reporting a Vulnerability
 
-Security and privacy are the highest priorities for Feather Browser.
+Security and privacy are the highest priorities for Sky Browser.
 
 If you discover a security vulnerability or privacy leak within this repository, please do **NOT** open a public issue.
 

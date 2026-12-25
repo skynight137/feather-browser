@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Feather"
+rootProject.name = "Sky"
 
 include(":app")
