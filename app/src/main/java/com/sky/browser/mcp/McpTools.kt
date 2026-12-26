@@ -354,6 +354,29 @@ object McpTools {
         return textResult(html)
     }
 
+    /** True when sampled pixels are (near-)uniform white/transparent. */
+    private fun isBlank(bitmap: Bitmap): Boolean {
+        val stepX = (bitmap.width / 16).coerceAtLeast(1)
+        val stepY = (bitmap.height / 16).coerceAtLeast(1)
+        var x = stepX / 2
+        while (x < bitmap.width) {
+            var y = stepY / 2
+            while (y < bitmap.height) {
+                val px = bitmap.getPixel(x, y)
+                val a = android.graphics.Color.alpha(px)
+                if (a > 8) {
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    if (r < 248 || g < 248 || b < 248) return false
+                }
+                y += stepY
+            }
+            x += stepX
+        }
+        return true
+    }
+
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val webView = awaitWebView(tabId)
@@ -366,7 +389,21 @@ object McpTools {
             if (laidOut) break
             Thread.sleep(100)
         }
-        Thread.sleep(350)
+        // A hardware-accelerated WebView with no window (app
+        // backgrounded) composites nothing into a software canvas:
+        // draw() yields a blank white PNG even though the page is
+        // alive. Force a software layer and a fresh frame first.
+        val prevLayer = onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            val prev = webView.layerType
+            if (prev != android.view.View.LAYER_TYPE_SOFTWARE) {
+                webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            }
+            webView.invalidate()
+            prev
+        }
+        Thread.sleep(700)
         val png = try {
             onMain {
             runCatching { webView.onResume() }
@@ -408,6 +445,23 @@ object McpTools {
                 val canvas = Canvas(bitmap)
                 canvas.scale(scale, scale)
                 webView.draw(canvas)
+                if (isBlank(bitmap)) {
+                    // Software draw still blank: fall back to the
+                    // legacy picture capture, which records the
+                    // display list without needing a window.
+                    @Suppress("DEPRECATION")
+                    val picture = runCatching { webView.capturePicture() }.getOrNull()
+                    if (picture != null && picture.width > 0 && picture.height > 0) {
+                        canvas.drawColor(android.graphics.Color.WHITE)
+                        canvas.save()
+                        canvas.scale(
+                            width.toFloat() / picture.width,
+                            height.toFloat() / picture.height
+                        )
+                        picture.draw(canvas)
+                        canvas.restore()
+                    }
+                }
                 val out = ByteArrayOutputStream()
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 bitmap.recycle()
@@ -423,6 +477,7 @@ object McpTools {
             // tool error, never take the app down with it.
             throw McpToolException("Screenshot failed: ${t.message}" + backgroundNote())
         }
+        runCatching { onMain { webView.setLayerType(prevLayer, null); webView.invalidate() } }
         if (png.size > MAX_SCREENSHOT_BYTES) throw McpToolException("Screenshot exceeds size cap.")
         return JSONObject()
             .put("content", JSONArray().put(JSONObject()
