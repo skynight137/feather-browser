@@ -171,6 +171,12 @@ jobs:
           fi
           cd release-assets
           sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+          # Auto-update metadata (stable channel): in-app checker compares
+          # versionCode and verifies sha256 before install prompt.
+          SHA=$(cut -d' ' -f1 "${APK_NAME}.sha256")
+          printf '{"versionCode":%s,"versionName":"%s","tag":"%s","channel":"stable","apk":"%s","sha256":"%s"}\n' \
+            "${APP_VERSION_CODE}" "${VER}" "${TAG}" "${APK_NAME}" "${SHA}" > update.json
+          cat update.json
           echo "apk_name=${APK_NAME}" >> $GITHUB_OUTPUT
 
       - name: Upload APK as Workflow Artifact

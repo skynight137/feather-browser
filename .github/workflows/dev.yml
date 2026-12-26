@@ -80,6 +80,12 @@ jobs:
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
           cp "$APK" dev-assets/Sky-Browser-dev.apk
           cd dev-assets && sha256sum Sky-Browser-dev.apk > Sky-Browser-dev.apk.sha256
+          # Auto-update metadata (beta channel): in-app checker compares
+          # versionCode and verifies sha256 before install prompt.
+          SHA=$(cut -d' ' -f1 Sky-Browser-dev.apk.sha256)
+          printf '{"versionCode":%s,"versionName":"%s","tag":"dev","channel":"beta","apk":"Sky-Browser-dev.apk","sha256":"%s"}\n' \
+            "${APP_VERSION_CODE}" "${APP_VERSION_NAME}" "${SHA}" > update.json
+          cat update.json
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
