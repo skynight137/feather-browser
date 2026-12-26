@@ -33,9 +33,16 @@ jobs:
           distribution: 'microsoft'
       - uses: gradle/actions/setup-gradle@v4
       - name: Version
+        # Epoch-seconds versionCode: monotonic across dev AND official
+        # builds, always above the last official (v1.1.39 = 239; the old
+        # 200+run_number dev scheme produced 201, a downgrade Android
+        # rejects as "package appears to be invalid"). release.yml uses
+        # the same scheme so official installs over dev and vice versa.
         run: |
-          echo "APP_VERSION_CODE=$((200 + ${{ github.run_number }}))" >> $GITHUB_ENV
+          CODE=$(date +%s)
+          echo "APP_VERSION_CODE=${CODE}" >> $GITHUB_ENV
           echo "APP_VERSION_NAME=dev-${{ github.run_number }}" >> $GITHUB_ENV
+          echo "Dev versionCode: ${CODE}"
       - name: Setup Android Release Keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -56,6 +63,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --build-cache --parallel --stacktrace
+      - name: Verify APK versionCode (aapt)
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          AAPT=$(find "${ANDROID_HOME}/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          BADGING=$("${AAPT}" dump badging "${APK}" | head -n 1)
+          echo "${BADGING}"
+          ACTUAL=$(echo "${BADGING}" | sed -n -E "s/.*versionCode='([0-9]+)'.*/\1/p")
+          echo "APK versionCode=${ACTUAL} expected=${APP_VERSION_CODE}"
+          [ "${ACTUAL}" = "${APP_VERSION_CODE}" ]
+          [ "${ACTUAL}" -gt 239 ]
       - name: Prepare assets
         run: |
           mkdir -p dev-assets

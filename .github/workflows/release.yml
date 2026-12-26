@@ -38,7 +38,10 @@ jobs:
         id: version_step
         run: |
           RUN_NUM="${{ github.run_number }}"
-          CALC_CODE=$((200 + RUN_NUM))
+          # Epoch-seconds, same scheme as dev.yml: monotonic across
+          # official and dev builds so either installs over the other
+          # (old 200+run_number made dev builds downgrades).
+          CALC_CODE=$(date +%s)
           
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
