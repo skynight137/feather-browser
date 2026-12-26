@@ -1,0 +1,1 @@
+Sky is ours: ownership cleanup, no derivative wording. Keep run Foreground renders the page in the notification while the app is backgrounded (Experimental). MCP server tracked via notification. Exit browser fully kills the app.

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- F-Droid variant: no self-update. Updates are delivered by F-Droid,
+     so the install-packages and boot-reschedule permissions and the
+     update-check receiver are removed from this variant. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"
+        tools:node="remove" />
+
+    <application>
+        <receiver
+            android:name="com.sky.browser.update.UpdateCheckReceiver"
+            tools:node="remove" />
+    </application>
+</manifest>

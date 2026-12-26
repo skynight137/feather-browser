@@ -66,3 +66,18 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
           if-no-files-found: error
+
+      # F-Droid variant must build unsigned with no signing env:
+      # F-Droid builds from source and signs with its own key.
+      - name: Build F-Droid variant (unsigned)
+        run: ./gradlew :app:assembleFdroid -PAPP_VERSION_CODE=239 -PAPP_VERSION_NAME=1.1.39 --stacktrace
+
+      - name: Verify F-Droid APK unsigned + no self-update permissions
+        run: |
+          APK=$(ls app/build/outputs/apk/fdroid/*.apk)
+          echo "APK=$APK"
+          case "$APK" in *unsigned*) ;; *) echo "expected unsigned fdroid APK"; exit 1;; esac
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          "$AAPT" dump permissions "$APK" | tee /tmp/perms.txt
+          ! grep -q REQUEST_INSTALL_PACKAGES /tmp/perms.txt
+          ! grep -q RECEIVE_BOOT_COMPLETED /tmp/perms.txt

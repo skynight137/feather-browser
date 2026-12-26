@@ -58,6 +58,7 @@ object UpdateManager {
 
     /** Init settings, restore any pending update, arm the periodic check. */
     fun init(context: Context) {
+        if (BuildConfig.FDROID) return
         UpdateSettings.init(context)
         UpdateSettings.pending()?.let { _status.value = Status.Available(it) }
         schedulePeriodicCheck(context)
@@ -69,6 +70,7 @@ object UpdateManager {
      * from Settings report through [status] instead.
      */
     fun checkNow(context: Context, notify: Boolean) {
+        if (BuildConfig.FDROID) return
         val app = context.applicationContext
         UpdateSettings.init(app)
         if (_status.value is Status.Checking || _status.value is Status.Downloading) return
@@ -103,6 +105,7 @@ object UpdateManager {
 
     /** Throttled check on app launch, only when auto-check is on. */
     fun checkOnLaunch(context: Context) {
+        if (BuildConfig.FDROID) return
         UpdateSettings.init(context)
         if (!UpdateSettings.autoCheck.value) return
         val sinceLast = System.currentTimeMillis() - UpdateSettings.lastCheckMs()
@@ -113,6 +116,7 @@ object UpdateManager {
 
     /** Daily inexact alarm; receiver reschedules itself and after boot. */
     fun schedulePeriodicCheck(context: Context) {
+        if (BuildConfig.FDROID) return
         UpdateSettings.init(context)
         val app = context.applicationContext
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -141,6 +145,7 @@ object UpdateManager {
      * packages yet, send the user to that system setting first.
      */
     fun downloadAndInstall(context: Context) {
+        if (BuildConfig.FDROID) return
         val app = context.applicationContext
         UpdateSettings.init(app)
         val info = UpdateSettings.pending() ?: run {
