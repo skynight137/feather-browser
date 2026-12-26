@@ -6,7 +6,7 @@ set -euo pipefail
 TAG="${1:?tag required}"
 HEAD="${2:-HEAD}"
 
-PREV="${PREV_TAG:-$(git tag --sort=-v:refname | grep -vx "${TAG}" | head -n 1 || true)}"
+PREV="${PREV_TAG:-$(git tag --sort=-v:refname | grep -E '^v[0-9]' | grep -vx "${TAG}" | head -n 1 || true)}"
 if [ -n "${PREV}" ] && git rev-parse -q --verify "${PREV}^{commit}" >/dev/null; then
   RANGE="${PREV}..${HEAD}"
 else

@@ -248,8 +248,10 @@ For Google Play, build an Android App Bundle instead:
 
 ## 📦 Install & Updates (Obtainium)
 
-Sky releases are published on GitHub with stable naming — every release is
-tagged `vX.Y.Z` (never a pre-release) and ships exactly one APK asset,
+Official Sky releases are manual batch releases after device e2e —
+merges never publish one. Trials use CI APK artifacts and the single
+rolling `dev` prerelease, overwritten on every main push. Every official
+release is tagged `vX.Y.Z` and ships exactly one APK asset,
 `Sky-Browser-vX.Y.Z.apk`, plus its `.sha256`. That makes the repo
 [Obtainium](https://github.com/ImranR98/Obtainium)-ready:
 
