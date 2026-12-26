@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Generate release notes: changelog since previous tag, grouped by
-# conventional-commit type, plus the static migration/Obtainium footer.
+# Generate release notes: changelog since previous tag only, grouped by
+# conventional-commit type. No static footer.
 # Usage: release-notes.sh <tag> [head-ref] > notes.md
 set -euo pipefail
 TAG="${1:?tag required}"
@@ -55,9 +55,3 @@ if [ -n "${PREV}" ]; then
   printf '\nFull changelog: https://github.com/skynight137/sky-browser/compare/%s...%s\n' "${PREV}" "${TAG}"
 fi
 
-cat <<'EOF'
-
-Sky Browser (`com.sky.browser`) — user scripts, GM_cookie, MCP server, Keep run Foreground.
-
-Updates: add this repo in Obtainium (GitHub source, APK filter Sky-Browser-v.*\.apk) — see README. Asset naming is stable: Sky-Browser-<tag>.apk + .sha256.
-EOF
