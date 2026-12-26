@@ -66,7 +66,7 @@ object WebViewProfileManager {
 
     private val startupCleanupLock = Any()
     @Volatile private var startupCleanupState = StartupCleanupState.IDLE
-    private var startupCleanupContext: Context? = null
+    private var startupCleanupContext: java.lang.ref.WeakReference<Context>? = null
     private var startupCleanupDone: CountDownLatch? = null
 
     /** True while a scheduled startup cleanup has not finished. For tests/diagnostics. */
@@ -86,7 +86,7 @@ object WebViewProfileManager {
                 startupCleanupState == StartupCleanupState.RUNNING
             ) return
             startupCleanupState = StartupCleanupState.PENDING
-            startupCleanupContext = appContext
+            startupCleanupContext = java.lang.ref.WeakReference(appContext)
             startupCleanupDone = CountDownLatch(1)
         }
         val runDeferred = Runnable {
@@ -142,7 +142,7 @@ object WebViewProfileManager {
                 return
             }
             startupCleanupState = StartupCleanupState.RUNNING
-            startupCleanupContext
+            startupCleanupContext?.get()
         }
         try {
             if (context != null) {
@@ -178,7 +178,7 @@ object WebViewProfileManager {
             ensureStartupCleanup()
             return
         }
-        val ctx = context ?: synchronized(startupCleanupLock) { startupCleanupContext }
+        val ctx = context ?: synchronized(startupCleanupLock) { startupCleanupContext?.get() }
         if (ctx != null && profileNameFor(profileId) in pendingDeletions(ctx)) {
             ensureStartupCleanup()
         }
@@ -210,7 +210,7 @@ object WebViewProfileManager {
         // Before the profile is opened: last-run private data cleared and any
         // pending deletion of this profile finished (see scheduleStartupCleanup).
         ensureStartupCleanupBeforeUse(webView.context, profileId)
-        if (!isSupported() || isDefaultProfile(profileId)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) || isDefaultProfile(profileId)) return
         try {
             WebViewCompat.setProfile(webView, profileNameFor(profileId))
         } catch (t: Throwable) {
@@ -232,7 +232,7 @@ object WebViewProfileManager {
             // Ask the WebView which profile it actually has. If setProfile failed and the
             // WebView fell back to the default profile, this still configures the jar that
             // the WebView will really use instead of a different named profile.
-            val manager = if (isSupported()) {
+            val manager = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 runCatching { WebViewCompat.getProfile(webView).cookieManager }
                     .getOrElse { CookieManager.getInstance() }
             } else {
@@ -266,7 +266,7 @@ object WebViewProfileManager {
                 clearProfileCache(context, profileId)
                 return
             }
-            if (!isSupported()) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
             val name = profileNameFor(profileId)
             // A missing profile has no data to clear. In particular, do NOT fall back to
             // the default profile here: that would erase the user's normal session every
@@ -303,7 +303,7 @@ object WebViewProfileManager {
                 clearDefaultCookies()
                 return
             }
-            if (!isSupported()) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
             val name = profileNameFor(profileId)
             val profile = runCatching { ProfileStore.getInstance().getProfile(name) }.getOrNull() ?: return
             profile.cookieManager.removeAllCookies(null)
@@ -320,7 +320,7 @@ object WebViewProfileManager {
                 clearDefaultSiteData()
                 return
             }
-            if (!isSupported()) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
             val name = profileNameFor(profileId)
             val profile = runCatching { ProfileStore.getInstance().getProfile(name) }.getOrNull() ?: return
             profile.webStorage.deleteAllData()
@@ -333,7 +333,7 @@ object WebViewProfileManager {
     fun clearAllCookies() {
         try {
             clearDefaultCookies()
-            if (!isSupported()) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
             val store = ProfileStore.getInstance()
             store.allProfileNames.forEach { name ->
                 runCatching {
@@ -351,7 +351,7 @@ object WebViewProfileManager {
     fun clearAllSiteData() {
         try {
             clearDefaultSiteData()
-            if (!isSupported()) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
             val store = ProfileStore.getInstance()
             store.allProfileNames.forEach { name ->
                 runCatching { store.getProfile(name)?.webStorage?.deleteAllData() }
@@ -380,7 +380,7 @@ object WebViewProfileManager {
         // Without multi-profile support there is no per-profile jar to delete. Clearing
         // the shared default jar here would log the user out of every site, so leave it
         // to the explicit "Clear browsing data" action.
-        if (!isSupported()) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         val name = profileNameFor(profileId)
         try {
             val store = ProfileStore.getInstance()
@@ -412,7 +412,7 @@ object WebViewProfileManager {
      * profile store stalls launch.
      */
     fun processPendingDeletions(context: Context) {
-        if (!isSupported()) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         val pending = pendingDeletions(context)
         if (pending.isEmpty()) return
         try {
@@ -439,7 +439,7 @@ object WebViewProfileManager {
         // Reading/writing a jar the startup cleanup affects must not race it:
         // e.g. last-run private cookies must be gone before they can be read.
         ensureStartupCleanupBeforeUse(null, profileId)
-        if (isDefaultProfile(profileId) || !isSupported()) {
+        if (isDefaultProfile(profileId) || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             return CookieManager.getInstance()
         }
         val name = profileNameFor(profileId)
@@ -449,6 +449,7 @@ object WebViewProfileManager {
     }
 
     private fun clearProfileObject(profile: Profile) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         try {
             profile.cookieManager.removeAllCookies(null)
             profile.cookieManager.flush()

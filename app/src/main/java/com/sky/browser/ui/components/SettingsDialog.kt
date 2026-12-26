@@ -82,12 +82,8 @@ fun SettingsScreen(
 
     val webViewInfo = remember {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val pkg = WebView.getCurrentWebViewPackage()
-                "${pkg?.packageName ?: "Android System WebView"} (${pkg?.versionName ?: "Standard"})"
-            } else {
-                "Android System WebView"
-            }
+            val pkg = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)
+            "${pkg?.packageName ?: "Android System WebView"} (${pkg?.versionName ?: "Standard"})"
         } catch (e: Exception) {
             "Android System WebView"
         }
@@ -159,7 +155,7 @@ fun SettingsScreen(
                         val extra = org.json.JSONObject()
                             .put("mcpAuditEntries", com.sky.browser.mcp.McpSettings.auditCount())
                         context.contentResolver.openOutputStream(uri)?.use {
-                            it.write(Diagnostics.exportJson(extra).toByteArray(Charsets.UTF_8))
+                            it.write(Diagnostics.exportJson(context, extra).toByteArray(Charsets.UTF_8))
                         } ?: error("no output stream")
                     }.isSuccess
                 }

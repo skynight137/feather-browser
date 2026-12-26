@@ -312,6 +312,7 @@ private val documentStartHandlers =
     java.util.Collections.synchronizedMap(java.util.WeakHashMap<WebView, MutableList<ScriptHandler>>())
 
 private fun removeDocumentStartScripts(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
     documentStartHandlers.remove(webView)?.forEach { handler ->
         try { handler.remove() } catch (t: Throwable) { }
     }
@@ -381,16 +382,22 @@ private fun installDocumentStartScripts(
     }
     val handlers = mutableListOf<ScriptHandler>()
     try {
-        scripts.forEach { (script, origins) ->
-            handlers += WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            scripts.forEach { (script, origins) ->
+                handlers += WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+            }
         }
         documentStartHandlers[webView] = handlers
         // Remove the previous generation only after the replacement is live, so a failed
         // update can never leave the tab without document-start protection.
-        oldHandlers.forEach { runCatching { it.remove() } }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            oldHandlers.forEach { runCatching { it.remove() } }
+        }
     } catch (t: Throwable) {
         android.util.Log.w("SkyWebView", "Document-start script installation failed for $profileId", t)
-        handlers.forEach { runCatching { it.remove() } }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            handlers.forEach { runCatching { it.remove() } }
+        }
     }
 }
 
@@ -447,6 +454,11 @@ class PersistentWebView(context: Context) : WebView(context) {
     private var isTouchDragging = false
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -469,6 +481,7 @@ class PersistentWebView(context: Context) : WebView(context) {
                 }
             }
             android.view.MotionEvent.ACTION_UP -> {
+                if (!isTouchDragging) performClick()
                 if (!isTouchDragging && isAddressBarEditing) {
                     checkAndDismissAddressBar(event.x, event.y)
                 }

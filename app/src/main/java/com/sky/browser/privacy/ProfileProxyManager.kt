@@ -294,7 +294,7 @@ object ProfileProxyManager {
         desiredProxyRule = desiredRule
         desiredBlocked = invalid
 
-        if (!isWebViewProxySupported()) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             appliedProxyRule = desiredRule
             if (parsed != null || invalid) {
                 android.util.Log.w(
@@ -312,8 +312,19 @@ object ProfileProxyManager {
         }
         pendingProxyRule = desiredRule
 
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            pendingProxyRule = null
+            onComplete?.invoke()
+            return result
+        }
         try {
-            val controller = ProxyController.getInstance()
+            val controller = if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                ProxyController.getInstance()
+            } else {
+                pendingProxyRule = null
+                onComplete?.invoke()
+                return result
+            }
             if (desiredRule.isEmpty()) {
                 controller.clearProxyOverride(directExecutor) {
                     // Ignore stale callbacks from a superseded apply.
