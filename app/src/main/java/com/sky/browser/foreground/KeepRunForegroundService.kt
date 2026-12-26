@@ -47,6 +47,12 @@ class KeepRunForegroundService : Service() {
     // (blank) frame over the last good preview.
     private var lastSignature: String? = null
     private var lastRenderAtMs = 0L
+    // Last good preview: poke/startForeground must reuse it, never
+    // overwrite the BigPicture with a generic notification (flapping
+    // preview defect, emulator e2e 2026-12-26).
+    private var lastPreview: Bitmap? = null
+    private var lastTitle: String? = null
+    private var lastUrl: String? = null
 
     private val renderTick = object : Runnable {
         override fun run() {
@@ -91,6 +97,9 @@ class KeepRunForegroundService : Service() {
             val h = (bitmap.height.toFloat() * NOTIFICATION_MAX_WIDTH / bitmap.width).toInt().coerceAtLeast(1)
             Bitmap.createScaledBitmap(bitmap, NOTIFICATION_MAX_WIDTH, h, true)
         } else bitmap
+        lastPreview = preview
+        lastTitle = webView.title
+        lastUrl = webView.url
         val manager = getSystemService(NotificationManager::class.java) ?: return IDLE_INTERVAL_MS
         runCatching {
             manager.notify(NOTIFICATION_ID, buildNotification(preview, webView.title, webView.url))
@@ -202,9 +211,9 @@ class KeepRunForegroundService : Service() {
     }
 
     private fun buildNotification(
-        preview: Bitmap? = null,
-        pageTitle: String? = null,
-        pageUrl: String? = null
+        preview: Bitmap? = lastPreview,
+        pageTitle: String? = lastTitle,
+        pageUrl: String? = lastUrl
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0,

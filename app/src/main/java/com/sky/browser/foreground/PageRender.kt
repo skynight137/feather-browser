@@ -24,6 +24,10 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object PageRender {
 
+    /** True while render() restores scroll; scroll listener must not poke (feedback loop). */
+    @Volatile var suppressScrollPoke: Boolean = false
+        private set
+
     /** Latest non-blank render per tab, from the periodic loop. */
     private class Cached(val bitmap: Bitmap, val atMs: Long)
     private val cache = ConcurrentHashMap<String, Cached>()
@@ -103,7 +107,8 @@ object PageRender {
             )
             webView.layout(0, 0, width, height)
             if (webView.scrollX != scrollX || webView.scrollY != scrollY) {
-                webView.scrollTo(scrollX, scrollY)
+                suppressScrollPoke = true
+                try { webView.scrollTo(scrollX, scrollY) } finally { suppressScrollPoke = false }
             }
             webView.invalidate()
             val scale = minOf(1f, maxWidth.toFloat() / width)
