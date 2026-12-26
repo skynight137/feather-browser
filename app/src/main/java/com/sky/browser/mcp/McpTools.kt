@@ -379,6 +379,20 @@ object McpTools {
 
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
+        // Wait for the page to finish loading before capturing: a
+        // screenshot taken mid-load is blank even with Keep run
+        // Foreground rendering. Bounded wait, then capture anyway.
+        run {
+            val deadline = System.currentTimeMillis() + 6_000
+            while (System.currentTimeMillis() < deadline) {
+                val progress = runCatching {
+                    onMain { McpRegistry.tab(tabId)?.webView()?.progress ?: 100 }
+                }.getOrDefault(100)
+                if (progress >= 100) break
+                Thread.sleep(250)
+            }
+            Thread.sleep(400) // render settle after load finish
+        }
         // Keep run Foreground (independent feature): its loop keeps a fresh
         // render of the active tab (static pages included); return that
         // same render instead of drawing a cold backgrounded WebView.

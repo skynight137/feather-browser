@@ -24,7 +24,8 @@ import com.sky.browser.mcp.McpSettings
 /**
  * Keep run Foreground: independent of MCP. While ON, this foreground
  * service keeps WebViews alive backgrounded, renders the active tab
- * offscreen every 2s, and shows it as the notification BigPicture with
+ * offscreen adaptively (on page change, downscaled), and shows it
+ * as the notification BigPicture with
  * a Stop action — like an in-app browser preview. The MCP screenshot
  * tool reuses the same fresh render when available.
  *
@@ -38,29 +39,56 @@ class KeepRunForegroundService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var loopRunning = false
 
+    // Adaptive cadence: a full offscreen draw every 2s made background
+    // pages feel heavy and once crashed SystemUI with big bitmaps.
+    // Render only when the page actually changed (url/title/scroll),
+    // at most every MIN_INTERVAL, with a slow heartbeat otherwise;
+    // pause entirely while the screen is off; never push a half-loaded
+    // (blank) frame over the last good preview.
+    private var lastSignature: String? = null
+    private var lastRenderAtMs = 0L
+
     private val renderTick = object : Runnable {
         override fun run() {
             if (!KeepRunForegroundSettings.enabled.value) {
                 stopSelfClean()
                 return
             }
-            renderActiveTab()
-            handler.postDelayed(this, RENDER_INTERVAL_MS)
+            handler.postDelayed(this, renderActiveTab())
         }
     }
 
-    private fun renderActiveTab() {
-        val vm = McpRegistry.viewModel() ?: return
+    /** Returns delay until next tick. */
+    private fun renderActiveTab(): Long {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null && !pm.isInteractive) return SCREEN_OFF_INTERVAL_MS
+        val vm = McpRegistry.viewModel() ?: return IDLE_INTERVAL_MS
         val tabId = vm.activeTabId.value
-        if (tabId.isBlank()) return
-        val entry = McpRegistry.tab(tabId) ?: return
-        if (entry.isPrivate) return
-        val webView = entry.webView() ?: return
-        val bitmap = PageRender.render(webView, tabId) ?: return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        runCatching {
-            manager.notify(NOTIFICATION_ID, buildNotification(bitmap, webView.title, webView.url))
+        if (tabId.isBlank()) return IDLE_INTERVAL_MS
+        val entry = McpRegistry.tab(tabId) ?: return IDLE_INTERVAL_MS
+        if (entry.isPrivate) return IDLE_INTERVAL_MS
+        val webView = entry.webView() ?: return IDLE_INTERVAL_MS
+        if (webView.progress in 1..99) return LOADING_INTERVAL_MS
+        val signature = "$tabId|${webView.url}|${webView.title}|${webView.scrollY}"
+        val now = System.currentTimeMillis()
+        if (signature == lastSignature && now - lastRenderAtMs < HEARTBEAT_MS) {
+            return IDLE_INTERVAL_MS
         }
+        val bitmap = PageRender.render(webView, tabId, maxWidth = 640) ?: return IDLE_INTERVAL_MS
+        lastSignature = signature
+        lastRenderAtMs = now
+        // Notification gets a downscaled copy: BigPicture at full
+        // render size is what stresses SystemUI.
+        val preview = if (bitmap.width > NOTIFICATION_MAX_WIDTH) {
+            val h = (bitmap.height.toFloat() * NOTIFICATION_MAX_WIDTH / bitmap.width).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, NOTIFICATION_MAX_WIDTH, h, true)
+        } else bitmap
+        val manager = getSystemService(NotificationManager::class.java) ?: return IDLE_INTERVAL_MS
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(preview, webView.title, webView.url))
+        }
+        if (preview !== bitmap) preview.recycle()
+        return MIN_INTERVAL_MS
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -183,7 +211,12 @@ class KeepRunForegroundService : Service() {
         private const val CHANNEL_ID = "keep_run_foreground"
         private const val NOTIFICATION_ID = 8766
         const val ACTION_STOP = "com.sky.browser.foreground.STOP"
-        private const val RENDER_INTERVAL_MS = 2_000L
+        private const val MIN_INTERVAL_MS = 5_000L
+        private const val IDLE_INTERVAL_MS = 5_000L
+        private const val LOADING_INTERVAL_MS = 3_000L
+        private const val SCREEN_OFF_INTERVAL_MS = 15_000L
+        private const val HEARTBEAT_MS = 15_000L
+        private const val NOTIFICATION_MAX_WIDTH = 480
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
