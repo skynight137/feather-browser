@@ -1,14 +1,16 @@
 <div align="center">
 
-# 🌐 Feather Browser for Android
+<img src="docs/assets/sky-logo.png" alt="Sky Browser logo" width="128" />
+
+# Sky Browser for Android
 
 <p align="center">
   <strong>An ultra-lightweight Android browser with isolated browsing profiles, privacy controls, and customizable web identities.</strong>
 </p>
 
-[![Releases](https://img.shields.io/badge/Releases-Latest%20APKs-2563EB?style=for-the-badge&logo=github)](https://github.com/aanneion/feather_browser/releases)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/aanneion/feather_browser/release.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/aanneion/feather_browser/actions)
-[![APK Size](https://img.shields.io/badge/APK_Size-~1.6_MB-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/aanneion/feather_browser/releases)
+[![Releases](https://img.shields.io/badge/Releases-Latest%20APKs-2563EB?style=for-the-badge&logo=github)](https://github.com/skynight137/sky-browser/releases)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/skynight137/sky-browser/release.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/skynight137/sky-browser/actions)
+[![APK Size](https://img.shields.io/badge/APK_Size-~1.6_MB-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/skynight137/sky-browser/releases)
 [![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_24+)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://www.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack_Compose_M3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -24,15 +26,19 @@
 
 ## 📖 Overview
 
-**Feather Browser** is an open-source, minimalist Android browser designed for low overhead and practical privacy controls. It offers isolated browsing profiles, a built-in ad and tracker blocker, and background web-media playback with lock-screen controls.
+**Sky Browser** is an open-source, minimalist Android browser designed for low overhead and practical privacy controls. It offers isolated browsing profiles, a built-in ad and tracker blocker, and background web-media playback with lock-screen controls.
 
-Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Feather delivers dynamic Material You theming, instant cold starts, and buttery-smooth 120Hz scrolling.
+Sky is a rebranded fork of [Feather Browser](https://github.com/aanneion/feather_browser) by aanneion (MIT), extended with Tampermonkey-style user scripts, a native `GM_cookie` API, and an MCP server.
+
+> **Migrating from the predecessor app:** Sky uses a new package name (`com.sky.browser`), so it installs as a clean, separate app — old profiles, cookies, bookmarks, and settings do **not** carry over. Export cookies/bookmarks from the old app first, then import them in Sky.
+
+Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Sky delivers dynamic Material You theming, instant cold starts, and buttery-smooth 120Hz scrolling.
 
 ---
 
 ## 🌟 Core Differentiators
 
-| Unique Capability | Why It Sets Feather Apart |
+| Unique Capability | Why It Sets Sky Apart |
 | :--- | :--- |
 | 🪶 **Ultra-Lightweight (~1.6 MB)** | 90%+ smaller than standard browsers (Chrome ~150MB, Firefox ~90MB). Stripped of unnecessary bloat, third-party analytics SDKs, and background daemon services. |
 | 👥 **Organized, Isolated Browsing Profiles** | Separate tabs, bookmarks, history, downloads, shortcuts, cookies, and site storage for personal, work, and testing workflows. User-created profiles use their own WebKit `Profile` on supported WebView versions. |
@@ -45,13 +51,13 @@ Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Feather 
 
 ## 🛡️ Browsing Profiles & Web Identity Preferences
 
-Feather keeps tabs, bookmarks, history, downloads, shortcuts, cookies, and site storage organized by profile. On **AndroidX WebKit 1.12+ / WebView 122+**, each user-created profile gets its own WebKit `Profile` (cookies, `localStorage`, IndexedDB, HTTP cache, and service workers) through `ProfileStore` and `WebViewCompat.setProfile`. The built-in `default_personal` profile stays on the default WebView profile so existing installs keep their logins; private sessions use a dedicated `private_session` profile that is cleared when private mode ends. On older WebView versions Feather falls back to the shared default profile and the UI says so.
+Sky keeps tabs, bookmarks, history, downloads, shortcuts, cookies, and site storage organized by profile. On **AndroidX WebKit 1.12+ / WebView 122+**, each user-created profile gets its own WebKit `Profile` (cookies, `localStorage`, IndexedDB, HTTP cache, and service workers) through `ProfileStore` and `WebViewCompat.setProfile`. The built-in `default_personal` profile stays on the default WebView profile so existing installs keep their logins; private sessions use a dedicated `private_session` profile that is cleared when private mode ends. On older WebView versions Sky falls back to the shared default profile and the UI says so.
 
 This is **storage isolation**, not a hardened OS security sandbox. Use separate Android users or a dedicated security product if you need OS-level isolation.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        Feather Browser Engine                          │
+│                        Sky Browser Engine                          │
 └───────┬────────────────────────┬────────────────────────┬──────────────┘
         │                        │                        │
   ┌─────▼──────────────┐   ┌─────▼──────────────┐   ┌─────▼──────────────┐
@@ -112,8 +118,70 @@ Cookie and site-storage isolation requires WebView 122+. On older WebView versio
 - 📱 **Desktop Site Mode**: Instant one-tap switcher between mobile and desktop site layouts.
 - 🔎 **In-Page Find & Highlight**: Live text search within web pages featuring match indicators and jump navigation.
 - 🌤️ **Live Local Weather Card**: Zero-permission real-time weather forecasts powered by open-meteo using privacy-respecting IP-based geolocation, complete with temperature toggle (°C/°F) and cache efficiency.
+- 📜 **User Scripts**: Tampermonkey-style userscripts (install by URL with a permission review, or write your own) with `GM_*`/`GM.*` APIs, menu commands, and a native `GM_cookie` API.
 - 💾 **Local-Only Persistence**: Fast Room database with SQLite for bookmarks and history. Zero cloud sync or telemetry.
 - ⬇️ **Native Download Manager**: Integrated download handler with file opening, progress tracking, and clean directory management.
+
+---
+
+
+## 📜 User Scripts
+
+Sky can run Tampermonkey-style userscripts. Open **Menu → User Scripts** to
+install a script from a `.user.js` URL (with a review screen showing where it
+runs and what it requests), write your own in the built-in editor, toggle
+scripts individually, or turn everything off with the master switch.
+URL-installed scripts can be checked for updates from the same screen.
+Scripts are global across profiles in this version and never run in private tabs. Native-backed APIs are grant-gated: `GM_xmlhttpRequest`, `GM_download`, `GM_notification`, and `GM_cookie` only work when declared with `@grant`, and cross-origin requests additionally need a matching `@connect` entry (no `@connect` means same-origin only).
+
+Supported metadata: `@name`, `@namespace`, `@version`, `@description`,
+`@author`, `@match`, `@include`, `@exclude`, `@exclude-match`, `@connect`,
+`@grant`, `@run-at` (`document-start`/`document-end`/`document-idle`),
+`@noframes`, `@require`, `@resource`, `@updateURL`, `@downloadURL`.
+`@require`/`@resource` payloads are fetched and cached at install/update
+time, not on every page load.
+
+Supported GM APIs (both `GM_*` and promise-based `GM.*` forms): `GM_info`,
+`GM_log`, `GM_getValue`/`GM_setValue`/`GM_deleteValue`/`GM_listValues` with
+value-change listeners, `GM_addStyle`, `GM_addElement`,
+`GM_xmlhttpRequest` (cross-origin, `@connect` enforced), `GM_download`,
+`GM_notification`, `GM_openInTab`, `GM_setClipboard`,
+`GM_getResourceText`/`GM_getResourceURL`, `GM_registerMenuCommand` /
+`GM_unregisterMenuCommand` (floating ⚙ menu), and `GM_cookie`.
+
+### GM_cookie
+
+`GM_cookie('list' | 'set' | 'delete', details, callback)` (or the
+`GM.cookie(...)` promise form) talks to the active profile's native
+`CookieManager`, so `list` includes **HttpOnly** cookies that page JavaScript
+cannot see. Android only exposes `name=value` pairs, so attribute fields
+(`domain`, `path`, `secure`, `httpOnly`, `sameSite`, `expirationDate`,
+`session`) are returned as `null` rather than guessed. A script may only
+touch cookies for the site it is running on.
+`set` accepts the usual attributes and `delete` expires the cookie.
+
+Cookie access is gated twice: the script must declare `@grant GM_cookie`
+(the install review warns about it prominently), and Sky shows a native
+confirmation dialog the first time a script touches cookies on each site —
+exported cookies can carry your login session. The ready-made example
+script is [`docs/examples/cookie-editor.user.js`](docs/examples/cookie-editor.user.js)
+— one install with export (clipboard/webhook), import, and a format
+toggle in the gear menu, like Cookie-Editor itself. (The older separate
+`cookie-export.user.js` / `cookie-import.user.js` examples still work
+but are deprecated; install the merged script and remove the old two.)
+They speak the interoperable Cookie-Editor formats, not a Sky-only
+shape: export produces Cookie-Editor JSON (a bare array of
+`{name, value, domain, path, secure, httpOnly, sameSite, session, hostOnly,
+expirationDate, storeId}` objects; unknown attributes are `null`, domain
+defaults to the current host, path to `/`, `session`/`hostOnly` to `true`)
+Header String text (`name=value; name2=value2`), or Netscape
+`cookies.txt` (curl/wget tab-separated, `#HttpOnly_` prefix when known;
+unknown attributes take documented defaults — current host, host-only,
+path `/`, secure from scheme, expiry `0`/session), to clipboard or a
+webhook. Import accepts Cookie-Editor JSON, Header String, Netscape
+`cookies.txt` (auto-detected), and the older
+Sky wrapper object, for the current site only, with a names-only
+confirmation before anything is set.
 
 ---
 
@@ -155,8 +223,8 @@ graph TD
 ### Clone & Build
 ```bash
 # 1. Clone the repository
-git clone https://github.com/aanneion/feather_browser.git
-cd feather_browser
+git clone https://github.com/skynight137/sky-browser.git
+cd sky-browser
 
 # 2. Run unit tests
 ./gradlew :app:testDebugUnitTest
@@ -180,6 +248,27 @@ For Google Play, build an Android App Bundle instead:
 
 ---
 
+## 📦 Install & Updates (Obtainium)
+
+Sky releases are published on GitHub with stable naming — every release is
+tagged `vX.Y.Z` (never a pre-release) and ships exactly one APK asset,
+`Sky-Browser-vX.Y.Z.apk`, plus its `.sha256`. That makes the repo
+[Obtainium](https://github.com/ImranR98/Obtainium)-ready:
+
+1. Install Obtainium, tap **Add App**.
+2. Source: **GitHub**, URL: `https://github.com/skynight137/sky-browser`
+3. Under **Additional Options**, set the APK filter regex to
+   `Sky-Browser-v.*\.apk` so the `.sha256` asset is ignored.
+4. Tap **Add**, then install. Obtainium will notify on each new release;
+   updates install in place (same package `com.sky.browser`, same signing
+   certificate, monotonically increasing versionCode).
+
+No Obtainium? Download `Sky-Browser-vX.Y.Z.apk` from
+[Releases](https://github.com/skynight137/sky-browser/releases) and verify
+it against the matching `.sha256` file before installing.
+
+---
+
 ## 🔑 Release Signing & Seamless In-Place Updates
 
 ### Why Android Shows "App Not Installed" or Google Play Protect Warnings
@@ -191,7 +280,7 @@ When downloading consecutive APK builds without a persistent release keystore, e
 Open-source Android applications solve the **signature-conflict** problem permanently by creating **one persistent Release Keystore**, storing it securely as a GitHub Repository Secret, and letting GitHub Actions automatically sign every release with this exact same certificate. This guarantees in-place updates; it does not remove every generic Play Protect warning for sideloaded APKs (see Step 5).
 
 #### Step 1: Generate Your Permanent Keystore Locally
-On Windows, the included helper is the easiest option. It hides the password while typing, creates `$HOME\feather-release.keystore`, verifies it, and writes `keystore_base64.txt` in the repository root:
+On Windows, the included helper is the easiest option. It hides the password while typing, creates `$HOME\sky-release.keystore`, verifies it, and writes `keystore_base64.txt` in the repository root:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\generate-release-keystore.ps1
@@ -206,24 +295,24 @@ Open your terminal (Linux, macOS, or Windows Git Bash / WSL) and run:
 ```bash
 keytool -genkeypair -v \
   -keystore release.keystore \
-  -alias feather_release_key \
+  -alias sky_release_key \
   -keyalg RSA \
   -keysize 2048 \
   -validity 10000 \
   -storepass <strong-store-password> \
   -keypass <strong-key-password> \
-  -dname "CN=Feather Browser, OU=Mobile, O=Feather Privacy, L=San Francisco, ST=California, C=US"
+  -dname "CN=Sky Browser, OU=Mobile, O=Sky Privacy, L=San Francisco, ST=California, C=US"
 ```
 
 On Windows PowerShell, use the backtick as the line-continuation character:
 ```powershell
 keytool -genkeypair -v `
-  -keystore "$HOME\feather-release.keystore" `
-  -alias feather_release_key `
+  -keystore "$HOME\sky-release.keystore" `
+  -alias sky_release_key `
   -keyalg RSA -keysize 2048 -validity 10000 `
   -storepass "<strong-store-password>" `
   -keypass "<strong-key-password>" `
-  -dname "CN=Feather Browser, OU=Mobile, O=Feather Privacy, L=San Francisco, ST=California, C=US"
+  -dname "CN=Sky Browser, OU=Mobile, O=Sky Privacy, L=San Francisco, ST=California, C=US"
 ```
 
 *(Use unique, strong passwords and store them only in a password manager or CI secrets. Back up `release.keystore` safely—if it is lost, existing users cannot update without uninstalling.)*
@@ -238,7 +327,7 @@ base64 -w 0 release.keystore > keystore_base64.txt
 # (On macOS if -w 0 is unsupported: base64 -i release.keystore | tr -d '\n' > keystore_base64.txt)
 
 # On Windows PowerShell (matching the $HOME path from Step 1):
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\feather-release.keystore")) |
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\sky-release.keystore")) |
   Set-Content -NoNewline -Encoding ASCII keystore_base64.txt
 ```
 
@@ -250,7 +339,7 @@ base64 -w 0 release.keystore > keystore_base64.txt
    - **Secret:** Paste the entire contents of `keystore_base64.txt`.
 4. Add these repository secrets as well:
    - `STORE_PASSWORD`
-   - `KEY_ALIAS` (for example `feather_release_key`)
+   - `KEY_ALIAS` (for example `sky_release_key`)
    - `KEY_PASSWORD`
 
 > All four secrets are required. The workflow intentionally **fails** if any of them is missing, instead of generating a new key. This is what prevents a differently signed APK from ever being published.
@@ -261,7 +350,7 @@ The repository's `.github/workflows/release.yml` is already pre-configured to:
 - Refuse to build if any of the four signing secrets is missing (no auto-generated keys).
 - Verify that the built APK's certificate SHA-256 matches the configured keystore before publishing.
 - Increment the version code monotonically (`APP_VERSION_CODE = 100 + run_number`).
-- Compile an R8-optimized release APK (`Feather-Browser-v1.0.x.apk`).
+- Compile an R8-optimized release APK (`Sky-Browser-v1.0.x.apk`).
 - Generate SHA-256 checksums and publish an official GitHub Release with downloadable APK assets.
 
 #### Step 5: Updating Your Phone In-Place
@@ -285,7 +374,7 @@ If the warning says the app is harmful or blocked, file the official **Play Prot
 
 https://support.google.com/googleplay/android-developer/contact/protectappeals
 
-You need the package name (`apps.feather.browser`), the SHA-256 of the exact APK as uploaded to VirusTotal, and a short explanation. Decisions are final and Google does not reply to the appeal.
+You need the package name (`com.sky.browser`), the SHA-256 of the exact APK as uploaded to VirusTotal, and a short explanation. Decisions are final and Google does not reply to the appeal.
 
 **Permanent public fix: Google Play**
 - Create a [Play Console](https://play.google.com/console) account (one-time registration fee, currently US$25).
@@ -304,9 +393,9 @@ Google is rolling out developer verification for sideloaded apps. Regional enfor
 For local builds, copy `keystore.properties.example` to `keystore.properties` in the repository root (it is git-ignored) and fill in your values:
 
 ```properties
-storeFile=C:/keys/feather-release.keystore
+storeFile=C:/keys/sky-release.keystore
 storePassword=your-store-password
-keyAlias=feather_release_key
+keyAlias=sky_release_key
 keyPassword=your-key-password
 ```
 
@@ -326,11 +415,11 @@ Output: `app/build/outputs/apk/release/app-release.apk`
 
 #### Troubleshooting
 - **"App not installed" / signature conflict:** the new APK is signed with a different key than the installed app. Uninstall the old app once, then install the new build.
-- **Update blocked after changing `applicationId`:** Android treats it as a different app. Keep `apps.feather.browser` for in-place updates.
+- **Update blocked after changing `applicationId`:** Android treats it as a different app. Keep `com.sky.browser` for in-place updates.
 - **Update blocked because of a lower version:** increase `APP_VERSION_CODE` above the installed version.
 - **Lost keystore:** there is no recovery. Existing users must uninstall before installing a build signed with a new key.
 - **Play Protect warning on every update:** expected for sideloaded APKs. See [Google Play Protect & Google Play Distribution](#google-play-protect--google-play-distribution) above.
-- **"Device is not certified" warning:** this is a Play certification issue on the device, not a Feather signature problem. Check the device's Play Protect certification status or use a certified device.
+- **"Device is not certified" warning:** this is a Play certification issue on the device, not a Sky signature problem. Check the device's Play Protect certification status or use a certified device.
 - **Profiles do not keep separate logins:** user-created profile isolation requires AndroidX WebKit / Android System WebView 122+. Update WebView or Chrome from the Play Store, then reopen the app. Older WebView versions fall back to shared storage.
 - **YouTube ads still appear:** make sure ad blocking is enabled for the active profile, then open YouTube in a new tab or reload the page. Server-stitched ads cannot always be removed without breaking playback; the fallback skip engine handles the rest.
 - **Video stays muted or at 16× after an ad:** update to the latest release. The fallback now restores the content video's mute and playback-rate state when the ad ends.
@@ -339,7 +428,7 @@ Output: `app/build/outputs/apk/release/app-release.apk`
 
 ## 🔒 Permissions & Privacy Guarantee
 
-Feather Browser only requests permissions strictly required for browsing:
+Sky Browser only requests permissions strictly required for browsing:
 
 | Permission | Purpose |
 | :--- | :--- |
@@ -349,7 +438,7 @@ Feather Browser only requests permissions strictly required for browsing:
 | `android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Android 14+ specific foreground service type for media and audio playback. |
 | `android.permission.POST_NOTIFICATIONS` | Displays media playback notification player with controls on Android 13+. |
 
-> **Privacy Guarantee:** Feather Browser collects **0% telemetry**. No URLs, search queries, IP addresses, or device analytics are ever logged, sent to external servers, or sold. Everything stays strictly on your physical device.
+> **Privacy Guarantee:** Sky Browser collects **0% telemetry**. No URLs, search queries, IP addresses, or device analytics are ever logged, sent to external servers, or sold. Everything stays strictly on your physical device.
 
 ---
 

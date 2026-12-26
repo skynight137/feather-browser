@@ -15,6 +15,12 @@ on:
 permissions:
   contents: write
 
+# Never publish two releases in parallel: the publish step deletes and
+# recreates its tag/release, so overlapping runs could clobber each other.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -33,7 +39,7 @@ jobs:
         id: version_step
         run: |
           RUN_NUM="${{ github.run_number }}"
-          CALC_CODE=$((100 + RUN_NUM))
+          CALC_CODE=$((200 + RUN_NUM))
           
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
@@ -42,7 +48,7 @@ jobs:
             TAG="${{ inputs.tag_name }}"
             VER="${TAG#v}"
           else
-            VER="1.0.${CALC_CODE}"
+            VER="1.1.${RUN_NUM}"
             TAG="v${VER}"
           fi
           
@@ -97,6 +103,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
       - name: Build Release APK
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -144,7 +153,7 @@ jobs:
           TAG="${{ steps.version_step.outputs.tag }}"
           VER="${{ steps.version_step.outputs.version }}"
           mkdir -p release-assets
-          APK_NAME="Feather-Browser-${TAG}.apk"
+          APK_NAME="Sky-Browser-${TAG}.apk"
           FOUND_APK=$(find app/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
           if [ -z "$FOUND_APK" ]; then
             FOUND_APK=$(find . -name "*release*.apk" 2>/dev/null | head -n 1)
@@ -183,8 +192,14 @@ jobs:
           
           # Create release and upload all assets with GitHub CLI
           gh release create "${TAG}" release-assets/* \
-            --title "Feather Browser ${TAG}" \
-            --generate-notes \
+            --title "Sky Browser ${TAG}" \
+            --notes "Sky Browser ${TAG} (package com.sky.browser).
+
+          > **Migrating from the predecessor app:** Sky uses a new package name (\`com.sky.browser\`), so this is a clean install next to the old app — old data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks first, then import in Sky.
+
+          Based on Feather Browser by aanneion (MIT), with user scripts, GM_cookie, and MCP server.
+
+          Updates: add this repo in Obtainium (GitHub source, APK filter Sky-Browser-v.*\\.apk) — see README. Asset naming is stable: Sky-Browser-<tag>.apk + .sha256." \
             --latest \
             --target "${{ github.sha }}"
 

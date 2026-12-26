@@ -76,14 +76,14 @@ if (requestedReleaseBuild) {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.sky.browser"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 110
   val envVersionName = System.getenv("APP_VERSION_NAME") ?: "1.0.110"
 
   defaultConfig {
-    applicationId = "apps.feather.browser"
+    applicationId = "com.sky.browser"
     minSdk = 24
     targetSdk = 36
     versionCode = envVersionCode
@@ -164,7 +164,6 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.webkit)
-  // implementation(libs.androidx.swiperefreshlayout)
   implementation(libs.androidx.media)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
@@ -179,11 +178,6 @@ dependencies {
   testImplementation(libs.roborazzi.compose)
   testImplementation(libs.roborazzi.junit.rule)
 
-  // androidTestImplementation(platform(libs.androidx.compose.bom))
-  // androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  // androidTestImplementation(libs.androidx.espresso.core)
-  // androidTestImplementation(libs.androidx.junit)
-  // androidTestImplementation(libs.androidx.runner)
 
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)

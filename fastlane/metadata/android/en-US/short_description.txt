@@ -1,0 +1,1 @@
+Lightweight browser with isolated profiles, user scripts, and an MCP server

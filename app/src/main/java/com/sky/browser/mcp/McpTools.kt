@@ -1,0 +1,604 @@
+package com.sky.browser.mcp
+
+import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import com.sky.browser.browser.BrowserViewModel
+import com.sky.browser.privacy.WebViewProfileManager
+import com.sky.browser.userscripts.UserScriptCookies
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import androidx.core.net.toUri
+
+class McpToolException(message: String) : Exception(message)
+
+/**
+ * MCP tool implementations. Runs on server threads; every WebView/ViewModel
+ * touch is marshalled to the main thread. Security gates (profile scope,
+ * private tabs, evaluate_js / cookies opt-ins) are enforced here, not in
+ * the transport, so no caller path can skip them.
+ */
+object McpTools {
+
+    private const val MAIN_TIMEOUT_MS = 10_000L
+    private const val JS_TIMEOUT_MS = 15_000L
+    private const val WEBVIEW_WAIT_MS = 6_000L
+    private const val MAX_TEXT_CHARS = 200_000
+    private const val MAX_HTML_CHARS = 500_000
+    private const val MAX_SCREENSHOT_BYTES = 1_500_000
+
+    // ---- Tool catalogue (tools/list) ----
+
+    private fun tool(name: String, description: String, props: JSONObject, required: List<String> = emptyList()): JSONObject {
+        val schema = JSONObject()
+            .put("type", "object")
+            .put("properties", props)
+        if (required.isNotEmpty()) schema.put("required", JSONArray(required))
+        return JSONObject()
+            .put("name", name)
+            .put("description", description)
+            .put("inputSchema", schema)
+    }
+
+    private fun prop(type: String, description: String) =
+        JSONObject().put("type", type).put("description", description)
+
+    fun catalogue(): JSONArray {
+        val tabId = prop("string", "Tab id from list_tabs. Omit for the active tab.")
+        return JSONArray()
+            .put(tool("list_tabs", "List open tabs in MCP-scoped profiles (private tabs excluded unless opted in).", JSONObject()))
+            .put(tool("open_tab", "Open a new tab in the current profile and make it active.",
+                JSONObject().put("url", prop("string", "URL to open (blank = new tab page)."))))
+            .put(tool("close_tab", "Close a tab by id.",
+                JSONObject().put("tabId", prop("string", "Tab id from list_tabs.")), listOf("tabId")))
+            .put(tool("navigate", "Navigate a tab to a URL (or search query).",
+                JSONObject().put("url", prop("string", "URL or search query.")).put("tabId", tabId), listOf("url")))
+            .put(tool("reload", "Reload a tab.", JSONObject().put("tabId", tabId)))
+            .put(tool("back", "Go back in a tab.", JSONObject().put("tabId", tabId)))
+            .put(tool("forward", "Go forward in a tab.", JSONObject().put("tabId", tabId)))
+            .put(tool("get_page_text", "Extract visible text (document.body.innerText) from a tab.",
+                JSONObject().put("tabId", tabId).put("maxChars", prop("integer", "Cap, default 200000."))))
+            .put(tool("get_html", "Get outerHTML of a tab's document.",
+                JSONObject().put("tabId", tabId).put("maxChars", prop("integer", "Cap, default 500000."))))
+            .put(tool("screenshot", "PNG screenshot of a tab (downscaled, base64). Activates the tab first.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("evaluate_js", "Evaluate JavaScript in a tab and return the JSON-serialised result. Requires the evaluate_js opt-in in Settings.",
+                JSONObject().put("script", prop("string", "JS expression or async function body returning a value."))
+                    .put("tabId", tabId), listOf("script")))
+            .put(tool("list_profiles", "List browser profiles and which are in MCP scope.", JSONObject()))
+            .put(tool("switch_profile", "Switch the active profile (must be in MCP scope; device-auth locked profiles are refused).",
+                JSONObject().put("profileId", prop("string", "Profile id from list_profiles.")), listOf("profileId")))
+            .put(tool("get_cookies", "Get cookies for a URL from a profile's native jar, including HttpOnly name=value pairs. Android does not expose attributes (domain/path/secure/HttpOnly/SameSite/expiry are null). Requires the cookies opt-in.",
+                JSONObject().put("url", prop("string", "URL; omit for the active tab's URL."))
+                    .put("profileId", prop("string", "Profile id; omit for current profile."))))
+            .put(tool("set_cookies", "Set cookies in a profile's native jar. Requires the cookies opt-in.",
+                JSONObject().put("url", prop("string", "URL the cookies belong to."))
+                    .put("profileId", prop("string", "Profile id; omit for current profile."))
+                    .put("cookies", JSONObject().put("type", "array").put("description",
+                        "Array of {name, value, domain?, path?, secure?, httpOnly?, sameSite?, expirationDate? (epoch seconds)}.")),
+                listOf("url", "cookies")))
+    }
+
+    // ---- Execution ----
+
+    /** Returns the MCP result object ({content:[...], isError?}). */
+    fun call(name: String, args: JSONObject): JSONObject {
+        return try {
+            val result = dispatch(name, args)
+            McpSettings.audit("$name ok")
+            result
+        } catch (e: McpToolException) {
+            McpSettings.audit("$name refused: ${e.message}")
+            errorResult(e.message ?: "refused")
+        } catch (e: Throwable) {
+            McpSettings.audit("$name error: ${e.message}")
+            errorResult("Error: ${e.message}")
+        }
+    }
+
+    private fun textResult(text: String): JSONObject = JSONObject()
+        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
+        .put("isError", false)
+
+    private fun jsonResult(json: JSONObject): JSONObject = textResult(json.toString())
+
+    private fun errorResult(message: String): JSONObject = JSONObject()
+        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+        .put("isError", true)
+
+    private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
+        "list_tabs" -> listTabs()
+        "open_tab" -> openTab(args)
+        "close_tab" -> closeTab(args)
+        "navigate" -> navigate(args)
+        "reload", "back", "forward" -> tabAction(name, args)
+        "get_page_text" -> pageText(args)
+        "get_html" -> pageHtml(args)
+        "screenshot" -> screenshot(args)
+        "evaluate_js" -> evaluateJs(args)
+        "list_profiles" -> listProfiles()
+        "switch_profile" -> switchProfile(args)
+        "get_cookies" -> getCookies(args)
+        "set_cookies" -> setCookies(args)
+        else -> throw McpToolException("Unknown tool: $name")
+    }
+
+    // ---- Helpers ----
+
+    private fun viewModel(): BrowserViewModel =
+        McpRegistry.viewModel() ?: throw McpToolException("Browser UI is not open; open Sky first.")
+
+    private fun <T> onMain(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val latch = CountDownLatch(1)
+        var value: T? = null
+        var failure: Throwable? = null
+        Handler(Looper.getMainLooper()).post {
+            try { value = block() } catch (t: Throwable) { failure = t }
+            latch.countDown()
+        }
+        if (!latch.await(MAIN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            throw McpToolException("Timed out waiting for the browser UI thread.")
+        }
+        failure?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return value as T
+    }
+
+    /** Resolves target tab id (arg or active) and enforces scope/private gates. */
+    private fun resolveTabId(args: JSONObject): String {
+        val vm = viewModel()
+        val tabId = args.optString("tabId").ifBlank { vm.activeTabId.value }
+        if (tabId.isBlank()) throw McpToolException("No active tab.")
+        val tab = vm.currentTabs.value.firstOrNull { it.id == tabId }
+            ?: vm.normalTabs.value.firstOrNull { it.id == tabId }
+            ?: throw McpToolException("Tab not found (or not in the current profile): $tabId")
+        if (tab.isPrivate && !McpSettings.state.value.allowPrivateTabs) {
+            throw McpToolException("Private tabs are excluded from MCP (opt in under Settings > MCP server).")
+        }
+        if (!tab.isPrivate && !McpSettings.profileInScope(tab.profileId)) {
+            throw McpToolException("Profile ${tab.profileId} is not in MCP scope.")
+        }
+        return tabId
+    }
+
+    /**
+     * Waits for a tab's WebView to be composed/registered, activating the
+     * tab first if it has none. While the app is backgrounded composition
+     * still runs for tab-host state, but a just-opened or just-switched
+     * tab needs a beat to register; failing instantly with "not loaded"
+     * made every background open_tab unreadable. Returns null on timeout
+     * (caller decides between a clear error and a deferred result).
+     */
+    private fun awaitWebView(tabId: String, timeoutMs: Long = WEBVIEW_WAIT_MS): android.webkit.WebView? {
+        McpRegistry.tab(tabId)?.webView()?.let { return it }
+        val vm = viewModel()
+        onMain { if (vm.activeTabId.value != tabId) vm.selectTab(tabId, autoDismiss = false) }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            McpRegistry.tab(tabId)?.webView()?.let { return it }
+            Thread.sleep(100)
+        }
+        return McpRegistry.tab(tabId)?.webView()
+    }
+
+    private fun backgroundNote(): String =
+        if (McpRegistry.activityResumed) ""
+        else " Sky is in the background; bring it to the foreground and retry."
+
+    private fun runJs(tabId: String, script: String): String {
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException(
+                "Tab WebView is not loaded yet; navigate or activate it first." + backgroundNote()
+            )
+        val requestId = McpJsBridge.newRequest()
+        val wrapped = """
+            (function(){
+              var done = function(v){
+                try { ${McpJsBridge.NAME}.result(${JSONObject.quote(requestId)},
+                  typeof v === 'string' ? v : JSON.stringify(v === undefined ? null : v)); } catch(e) {}
+              };
+              try {
+                var r = (function(){ return ($script); })();
+                if (r && typeof r.then === 'function') {
+                  r.then(done, function(e){ done(JSON.stringify({__mcpError: String(e)})); });
+                } else { done(r); }
+              } catch(e) { done(JSON.stringify({__mcpError: String(e)})); }
+            })();
+        """.trimIndent()
+        onMain {
+            // Backgrounded page: un-pause WebView + timers so JS runs now,
+            // not when Sky returns to foreground.
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            webView.evaluateJavascript(wrapped, null)
+        }
+        val payload = McpJsBridge.await(requestId, JS_TIMEOUT_MS)
+            ?: throw McpToolException(
+                "JavaScript evaluation timed out." +
+                    if (McpRegistry.activityResumed) ""
+                    else " Sky is in the background and page timers may be paused; " +
+                        "bring it to the foreground and retry."
+            )
+        val parsed = runCatching { JSONObject(payload) }.getOrNull()
+        parsed?.optString("__mcpError")?.takeIf { it.isNotBlank() }?.let {
+            throw McpToolException("JavaScript error: $it")
+        }
+        return payload
+    }
+
+    // ---- Tools ----
+
+    private fun listTabs(): JSONObject {
+        val vm = viewModel()
+        val allowPrivate = McpSettings.state.value.allowPrivateTabs
+        val tabs = JSONArray()
+        for (tab in vm.currentTabs.value) {
+            if (tab.isPrivate && !allowPrivate) continue
+            if (!tab.isPrivate && !McpSettings.profileInScope(tab.profileId)) continue
+            val active = vm.activeTabState.value?.takeIf { it.id == tab.id }
+            tabs.put(JSONObject()
+                .put("tabId", tab.id)
+                .put("profileId", tab.profileId)
+                .put("url", active?.url ?: tab.url)
+                .put("title", active?.title ?: tab.title)
+                .put("active", tab.id == vm.activeTabId.value)
+                .put("private", tab.isPrivate)
+                .put("loaded", McpRegistry.tab(tab.id) != null)
+                .put("loading", active?.isLoading ?: false))
+        }
+        return jsonResult(JSONObject()
+            .put("currentProfileId", vm.currentProfileId.value)
+            .put("privateMode", vm.isPrivateMode.value)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("tabs", tabs))
+    }
+
+    /**
+     * MCP navigation is http(s) or a search query only. Explicit other
+     * schemes (file:, data:, javascript:, intent:, about:, content:) are
+     * refused: a token holder must not reach local files or script URLs
+     * through navigate/open_tab. Bare hosts and phrases pass through to
+     * the omnibox parser.
+     */
+    private fun requireNavigableUrl(url: String) {
+        val match = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(url.trim())
+        val scheme = match?.groupValues?.get(1)?.lowercase()
+        // host:port (example.com:8080/path, localhost:8931) is not a scheme.
+        val afterColon = match?.let { url.trim().substring(it.value.length) } ?: ""
+        val looksLikeHostPort = scheme != null && afterColon.firstOrNull()?.isDigit() == true
+        if (scheme != null && !looksLikeHostPort && scheme != "http" && scheme != "https") {
+            throw McpToolException("Refused URL scheme '$scheme:' — MCP navigation is http(s) or a search query only.")
+        }
+    }
+
+    private fun openTab(args: JSONObject): JSONObject {
+        val vm = viewModel()
+        if (vm.isPrivateMode.value && !McpSettings.state.value.allowPrivateTabs) {
+            throw McpToolException("Browser is in private mode; private tabs are excluded from MCP.")
+        }
+        val profileId = vm.currentProfileId.value
+        if (!McpSettings.profileInScope(profileId)) {
+            throw McpToolException("Current profile $profileId is not in MCP scope.")
+        }
+        val url = args.optString("url")
+        if (url.isNotBlank()) requireNavigableUrl(url)
+        val tabId = onMain { vm.mcpOpenTab(url, profileId) }
+        // Wait for the new tab's WebView to compose/register so an
+        // immediate get_page_text works, foreground or background. On
+        // timeout the tab still exists and loads when Sky is foregrounded;
+        // say so instead of pretending it is ready.
+        val loaded = awaitWebView(tabId) != null
+        val result = JSONObject()
+            .put("tabId", tabId).put("profileId", profileId).put("url", url)
+            .put("loaded", loaded)
+            .put("browserForeground", McpRegistry.activityResumed)
+        if (!loaded) {
+            result.put(
+                "note",
+                "Tab created but its WebView has not loaded yet." + backgroundNote()
+            )
+        }
+        return jsonResult(result)
+    }
+
+    private fun closeTab(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val vm = viewModel()
+        onMain { vm.closeTab(tabId) }
+        return textResult("Closed tab $tabId")
+    }
+
+    private fun navigate(args: JSONObject): JSONObject {
+        val url = args.optString("url").ifBlank { throw McpToolException("url is required") }
+        requireNavigableUrl(url)
+        val tabId = resolveTabId(args)
+        val vm = viewModel()
+        // The LoadUrl action is a SharedFlow event: emitted before the
+        // tab's container composes (background open/switch), it would be
+        // lost. Activate + wait for the WebView first.
+        awaitWebView(tabId)?.let { wv ->
+            onMain { runCatching { wv.onResume() }; runCatching { wv.resumeTimers() } }
+        }
+        onMain { vm.mcpNavigate(tabId, url) }
+        return jsonResult(JSONObject().put("tabId", tabId).put("url", url))
+    }
+
+    private fun tabAction(action: String, args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val vm = viewModel()
+        awaitWebView(tabId)
+        onMain { vm.mcpTabAction(tabId, action) }
+        return textResult("$action tab $tabId")
+    }
+
+    private fun pageText(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val cap = args.optInt("maxChars", MAX_TEXT_CHARS).coerceIn(1_000, MAX_TEXT_CHARS)
+        val raw = runJs(tabId, "(document.body ? document.body.innerText : '').slice(0, $cap)")
+        val text = runCatching { JSONObject("{\"v\":$raw}").optString("v") }.getOrDefault(raw)
+        return textResult(text)
+    }
+
+    private fun pageHtml(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val cap = args.optInt("maxChars", MAX_HTML_CHARS).coerceIn(1_000, MAX_HTML_CHARS)
+        val raw = runJs(tabId, "document.documentElement.outerHTML.slice(0, $cap)")
+        val html = runCatching { JSONObject("{\"v\":$raw}").optString("v") }.getOrDefault(raw)
+        return textResult(html)
+    }
+
+    private fun screenshot(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        // Let Compose lay the tab out before drawing it; in the
+        // background layout can take longer than a fixed sleep.
+        val layoutDeadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < layoutDeadline) {
+            val laidOut = onMain { webView.width > 0 && webView.height > 0 }
+            if (laidOut) break
+            Thread.sleep(100)
+        }
+        Thread.sleep(350)
+        val png = try {
+            onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            var width = webView.width
+            var height = webView.height
+            if (width <= 0 || height <= 0) {
+                // A tab composed while backgrounded never got a window
+                // layout pass. Measure/layout it offscreen at display
+                // size so it can still be drawn; foreground layout will
+                // redo this properly when Sky returns.
+                val metrics = webView.resources.displayMetrics
+                val w = metrics.widthPixels.coerceAtLeast(1)
+                val h = metrics.heightPixels.coerceAtLeast(1)
+                webView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY)
+                )
+                webView.layout(0, 0, w, h)
+                width = webView.width
+                height = webView.height
+            }
+            if (width <= 0 || height <= 0) {
+                throw McpToolException(
+                    "Tab is not laid out (width=$width height=$height)." + backgroundNote()
+                )
+            }
+            if (width > 8192 || height > 8192) {
+                throw McpToolException("Tab is too large to screenshot (width=$width height=$height).")
+            }
+            var scale = minOf(1f, 720f / width)
+            var bytes: ByteArray
+            do {
+                val bitmap = createBitmap(
+                    (width * scale).toInt().coerceAtLeast(1),
+                    (height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(bitmap)
+                canvas.scale(scale, scale)
+                webView.draw(canvas)
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bitmap.recycle()
+                bytes = out.toByteArray()
+                scale *= 0.7f
+            } while (bytes.size > MAX_SCREENSHOT_BYTES && scale > 0.05f)
+            bytes
+            }
+        } catch (e: McpToolException) {
+            throw e
+        } catch (t: Throwable) {
+            // Drawing a backgrounded/destroyed WebView must surface as a
+            // tool error, never take the app down with it.
+            throw McpToolException("Screenshot failed: ${t.message}" + backgroundNote())
+        }
+        if (png.size > MAX_SCREENSHOT_BYTES) throw McpToolException("Screenshot exceeds size cap.")
+        return JSONObject()
+            .put("content", JSONArray().put(JSONObject()
+                .put("type", "image")
+                .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
+                .put("mimeType", "image/png")))
+            .put("isError", false)
+    }
+
+    private fun evaluateJs(args: JSONObject): JSONObject {
+        if (!McpSettings.state.value.allowEvaluateJs) {
+            throw McpToolException("evaluate_js is disabled. Enable it under Settings > MCP server (separate opt-in).")
+        }
+        val script = args.optString("script").ifBlank { throw McpToolException("script is required") }
+        if (script.length > 100_000) throw McpToolException("script exceeds 100000 chars.")
+        val tabId = resolveTabId(args)
+        return textResult(runJs(tabId, script))
+    }
+
+    private fun listProfiles(): JSONObject {
+        val vm = viewModel()
+        val profiles = JSONArray()
+        for (profile in vm.profiles.value) {
+            profiles.put(JSONObject()
+                .put("profileId", profile.id)
+                .put("name", profile.displayName)
+                .put("current", profile.id == vm.currentProfileId.value)
+                .put("inScope", McpSettings.profileInScope(profile.id))
+                .put("locked", vm.mcpProfileLocked(profile.id)))
+        }
+        return jsonResult(JSONObject().put("profiles", profiles))
+    }
+
+    private fun switchProfile(args: JSONObject): JSONObject {
+        val profileId = args.optString("profileId").ifBlank { throw McpToolException("profileId is required") }
+        val vm = viewModel()
+        if (vm.profiles.value.none { it.id == profileId }) {
+            throw McpToolException("Profile not found: $profileId")
+        }
+        if (!McpSettings.profileInScope(profileId)) {
+            throw McpToolException("Profile $profileId is not in MCP scope.")
+        }
+        if (vm.mcpProfileLocked(profileId)) {
+            throw McpToolException("Profile $profileId is device-auth locked; unlock it in the app first. MCP never bypasses the lock.")
+        }
+        onMain { vm.switchProfile(profileId) }
+        Thread.sleep(300)
+        return jsonResult(JSONObject()
+            .put("currentProfileId", vm.currentProfileId.value)
+            .put("activeTabId", vm.activeTabId.value)
+            .put("browserForeground", McpRegistry.activityResumed))
+    }
+
+    private fun cookieProfileId(args: JSONObject): String {
+        val vm = viewModel()
+        val profileId = args.optString("profileId").ifBlank { vm.currentProfileId.value }
+        if (profileId == "private_session") {
+            if (!McpSettings.state.value.allowPrivateTabs) {
+                throw McpToolException("Private profile cookies are excluded from MCP.")
+            }
+            return profileId
+        }
+        // Must be a real profile: an unknown id would otherwise pass the
+        // default all-profiles scope and create a fresh cookie jar.
+        if (vm.profiles.value.none { it.id == profileId }) {
+            throw McpToolException("Profile not found: $profileId")
+        }
+        if (!McpSettings.profileInScope(profileId)) {
+            throw McpToolException("Profile $profileId is not in MCP scope.")
+        }
+        // Same lock gate as switch_profile: cookie tools must not read or
+        // write a device-auth locked profile's session jar.
+        if (vm.mcpProfileLocked(profileId)) {
+            throw McpToolException("Profile $profileId is device-auth locked; unlock it in the app first. MCP never bypasses the lock.")
+        }
+        return profileId
+    }
+
+    /** Cookie tools operate on http(s) URLs only; returns the URL host. */
+    private fun requireCookieUrl(url: String): String {
+        val uri = runCatching { url.toUri() }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        val host = uri?.host?.lowercase()
+        if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
+            throw McpToolException("Cookie url must be an http(s) URL with a host: $url")
+        }
+        return host
+    }
+
+    private fun requireCookiesOptIn() {
+        if (!McpSettings.state.value.allowCookies) {
+            throw McpToolException("Cookie tools are disabled. Enable them under Settings > MCP server (separate opt-in).")
+        }
+    }
+
+    private fun getCookies(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val profileId = cookieProfileId(args)
+        val vm = viewModel()
+        val url = args.optString("url").ifBlank {
+            vm.activeTabState.value?.url?.takeIf { it.isNotBlank() }
+                ?: throw McpToolException("url is required (no active tab URL).")
+        }
+        requireCookieUrl(url)
+        val cookies = onMain {
+            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            manager.flush()
+            var header = manager.getCookie(url)
+            if (header.isNullOrBlank()) {
+                val origin = runCatching {
+                    val u = url.toUri()
+                    "${u.scheme}://${u.host}/"
+                }.getOrNull()
+                if (origin != null && origin != url) header = manager.getCookie(origin)
+            }
+            UserScriptCookies.parseCookieHeader(header)
+        }
+        val array = JSONArray()
+        for (cookie in cookies) {
+            array.put(JSONObject()
+                .put("name", cookie.name)
+                .put("value", cookie.value)
+                // Android CookieManager exposes name=value only (HttpOnly
+                // included). Attributes are null, never fabricated.
+                .put("domain", JSONObject.NULL)
+                .put("path", JSONObject.NULL)
+                .put("secure", JSONObject.NULL)
+                .put("httpOnly", JSONObject.NULL)
+                .put("sameSite", JSONObject.NULL)
+                .put("expirationDate", JSONObject.NULL)
+                .put("session", JSONObject.NULL))
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("url", url).put("cookies", array))
+    }
+
+    private fun setCookies(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val profileId = cookieProfileId(args)
+        val url = args.optString("url").ifBlank { throw McpToolException("url is required") }
+        val urlHost = requireCookieUrl(url)
+        val cookies = args.optJSONArray("cookies") ?: throw McpToolException("cookies array is required")
+        if (cookies.length() > 200) throw McpToolException("At most 200 cookies per call.")
+        val setStrings = (0 until cookies.length()).map { i ->
+            val c = cookies.optJSONObject(i) ?: throw McpToolException("cookies[$i] is not an object")
+            // Domain attribute must cover the URL host (same rule as the
+            // cookie-editor import): no planting cookies for foreign sites.
+            val domainAttr = c.optString("domain").takeIf { it.isNotBlank() }
+            if (domainAttr != null) {
+                val d = domainAttr.trim().lowercase().removePrefix(".")
+                if (urlHost != d && !urlHost.endsWith(".$d")) {
+                    throw McpToolException("cookies[$i]: domain $domainAttr does not cover $urlHost")
+                }
+            }
+            try {
+                UserScriptCookies.buildSetCookie(
+                    name = c.optString("name"),
+                    value = c.optString("value"),
+                    domain = c.optString("domain").takeIf { it.isNotBlank() },
+                    path = c.optString("path").takeIf { it.isNotBlank() },
+                    secure = c.optBoolean("secure", false),
+                    httpOnly = c.optBoolean("httpOnly", false),
+                    sameSite = c.optString("sameSite").takeIf { it.isNotBlank() },
+                    expirationDateSeconds = if (c.has("expirationDate") && !c.isNull("expirationDate"))
+                        c.optLong("expirationDate") else null
+                )
+            } catch (e: IllegalArgumentException) {
+                throw McpToolException("cookies[$i]: ${e.message}")
+            }
+        }
+        onMain {
+            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            setStrings.forEach { manager.setCookie(url, it) }
+            manager.flush()
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("url", url).put("set", setStrings.size))
+    }
+}

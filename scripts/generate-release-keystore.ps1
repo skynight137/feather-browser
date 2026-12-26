@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Creates the permanent Feather Browser release keystore and its Base64 file.
+    Creates the permanent Sky Browser release keystore and its Base64 file.
 
 .DESCRIPTION
     Prompts for a password without echoing it, creates a 2048-bit RSA keystore,
@@ -17,9 +17,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$KeystorePath = (Join-Path $HOME "feather-release.keystore"),
-    [string]$Alias = "feather_release_key",
-    [string]$DistinguishedName = "CN=Feather Browser, OU=Mobile, O=Feather, C=BD",
+    [string]$KeystorePath = (Join-Path $HOME "sky-release.keystore"),
+    [string]$Alias = "sky_release_key",
+    [string]$DistinguishedName = "CN=Sky Browser, OU=Mobile, O=Sky, C=BD",
     [string]$Base64OutputPath
 )
 
@@ -82,7 +82,7 @@ if (Test-Path $KeystorePath) {
 }
 
 Write-Host ""
-Write-Host "Feather Browser - permanent release keystore" -ForegroundColor Cyan
+Write-Host "Sky Browser - permanent release keystore" -ForegroundColor Cyan
 Write-Host "  Keystore : $KeystorePath"
 Write-Host "  Alias    : $Alias"
 Write-Host "  Base64   : $Base64OutputPath"
@@ -166,7 +166,7 @@ Write-Host "     RELEASE_KEYSTORE_BASE64 = entire contents of $Base64OutputPath"
 Write-Host "     STORE_PASSWORD          = the password you just entered"
 Write-Host "     KEY_ALIAS               = $Alias"
 Write-Host "     KEY_PASSWORD            = the same password"
-Write-Host "3. Uninstall the old Feather build once (it uses a different key)."
+Write-Host "3. Uninstall the old Sky build once (it uses a different key)."
 Write-Host "4. Trigger a new release and install it."
 Write-Host ""
 Write-Host "Keep the keystore and password backed up. Losing them means users must uninstall to update." -ForegroundColor Yellow
