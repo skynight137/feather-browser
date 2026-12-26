@@ -248,9 +248,13 @@ For Google Play, build an Android App Bundle instead:
 
 ## 📦 Install & Updates (Obtainium)
 
-Official Sky releases are manual batch releases after device e2e —
-merges never publish one. Trials use CI APK artifacts and the single
-rolling `dev` prerelease, overwritten on every main push. Every official
+**Release policy (L-017):** an official **Latest** release is published
+only when Xi says so — never on a schedule, never per small fix or
+feature, and never merely because time passed without work. Trials,
+fixes, and small features go to the `dev` prerelease. Official releases
+are manual batches after device e2e; merges never publish one. Trials
+use CI APK artifacts and the single rolling `dev` prerelease,
+overwritten on every main push. Every official
 release is tagged `vX.Y.Z` and ships exactly one APK asset,
 `Sky-Browser-vX.Y.Z.apk`, plus its `.sha256`. That makes the repo
 [Obtainium](https://github.com/ImranR98/Obtainium)-ready:
