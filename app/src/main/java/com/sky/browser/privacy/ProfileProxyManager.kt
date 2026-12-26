@@ -313,6 +313,11 @@ object ProfileProxyManager {
         pendingProxyRule = desiredRule
 
         try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                pendingProxyRule = null
+                onComplete?.invoke()
+                return result
+            }
             val controller = ProxyController.getInstance()
             if (desiredRule.isEmpty()) {
                 controller.clearProxyOverride(directExecutor) {

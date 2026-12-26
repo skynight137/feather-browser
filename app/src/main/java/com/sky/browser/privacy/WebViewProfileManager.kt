@@ -449,6 +449,7 @@ object WebViewProfileManager {
     }
 
     private fun clearProfileObject(profile: Profile) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         try {
             profile.cookieManager.removeAllCookies(null)
             profile.cookieManager.flush()

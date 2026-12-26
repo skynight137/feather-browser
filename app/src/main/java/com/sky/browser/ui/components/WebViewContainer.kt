@@ -382,8 +382,10 @@ private fun installDocumentStartScripts(
     }
     val handlers = mutableListOf<ScriptHandler>()
     try {
-        scripts.forEach { (script, origins) ->
-            handlers += WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            scripts.forEach { (script, origins) ->
+                handlers += WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+            }
         }
         documentStartHandlers[webView] = handlers
         // Remove the previous generation only after the replacement is live, so a failed
@@ -479,6 +481,7 @@ class PersistentWebView(context: Context) : WebView(context) {
                 }
             }
             android.view.MotionEvent.ACTION_UP -> {
+                if (!isTouchDragging) performClick()
                 if (!isTouchDragging && isAddressBarEditing) {
                     checkAndDismissAddressBar(event.x, event.y)
                 }
