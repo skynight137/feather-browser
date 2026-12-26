@@ -100,18 +100,15 @@ is relaunched. Screenshot of a background-created tab uses an
 offscreen measure/layout pass, so it renders at display size without
 the window.
 
-### Keep run Foreground (opt-in, default off)
+### Keep run Foreground (separate feature, not an MCP option)
 
-Settings > MCP server > **Keep run Foreground**. Off (default): MCP
-runs normally, no page render in the notification. On: while MCP runs,
-the active tab is rendered offscreen every 2 seconds (software layer,
-measure/layout, draw to bitmap, capturePicture fallback) and shown as
-the foreground-service notification's big picture with page title/URL
-and a Stop action — like an in-app browser preview while Sky is
-backgrounded. The `screenshot` tool returns that same fresh render,
-which also fixes blank-white screenshots of static pages that finished
-loading before the app was backgrounded. Costs battery (periodic
-redraw + wake lock); heavy/WebGL/video pages may still render blank;
-the dataSync ~6h/day cap, Doze, and force-stop limits above apply.
-This is Sky's own mechanism, separate from device Picture-in-Picture /
+Keep run Foreground is its own Settings feature (Settings > **Keep run
+Foreground**, default off), independent of MCP: on, Sky keeps running
+in the background and the active page is rendered offscreen every
+2 seconds into its own foreground-service notification (big picture +
+title/URL + Stop), with MCP on or off. When it is on, the MCP
+`screenshot` tool reuses that fresh render, which also fixes
+blank-white screenshots of static pages. Costs battery; heavy/WebGL/
+video pages may render blank; dataSync ~6h/day cap, Doze, and
+force-stop limits apply. Separate from device Picture-in-Picture /
 split-screen.

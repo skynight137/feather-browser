@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.sky.browser.mcp.McpRegistry.registerViewModel(viewModel)
         com.sky.browser.mcp.McpService.sync(this)
+        com.sky.browser.foreground.KeepRunForegroundService.sync(this)
         enableEdgeToEdge()
         enableHighRefreshRate()
 

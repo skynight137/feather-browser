@@ -56,6 +56,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <service
+            android:name="com.sky.browser.foreground.KeepRunForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name="com.sky.browser.mcp.McpService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
