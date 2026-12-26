@@ -102,6 +102,9 @@ fun SettingsScreen(
 
     // Settings clean look: search + collapsible advanced group.
     var settingsQuery by rememberSaveable { mutableStateOf("") }
+    var browserExpanded by rememberSaveable { mutableStateOf(false) }
+    var privacyExpanded by rememberSaveable { mutableStateOf(false) }
+    var systemExpanded by rememberSaveable { mutableStateOf(false) }
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     val searching = settingsQuery.isNotBlank()
     fun matches(keywords: String) = settingsQueryMatches(settingsQuery, keywords)
@@ -131,9 +134,12 @@ fun SettingsScreen(
     val showPrivacyCategory = showPrivacy1 || showPrivacy2 || showPrivacy3
     val showSystemCategory = showUpdates || showAbout
     val showAdvancedHeader = showKeepFg || showMcp || showDiagnostics
-    // Searching forces the advanced group open: a match must never stay
-    // hidden behind the collapsed header.
-    val showAdvancedChildren = advancedExpanded || searching
+    // Searching forces every category open: a match must never stay
+    // hidden behind a collapsed header.
+    val showBrowserChildren = settingsCategoryChildrenVisible(browserExpanded, searching)
+    val showPrivacyChildren = settingsCategoryChildrenVisible(privacyExpanded, searching)
+    val showSystemChildren = settingsCategoryChildrenVisible(systemExpanded, searching)
+    val showAdvancedChildren = settingsCategoryChildrenVisible(advancedExpanded, searching)
     val anySettingsVisible = showBrowserCategory || showPrivacyCategory ||
         showSystemCategory || showAdvancedHeader
 
@@ -244,17 +250,25 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Clean look (Xi, 2026-12-26): grouped categories; Advanced & Experimental collapsed by
-
-            // default. Search filters sections by keyword and forces
-
-            // the advanced group open so matches are never hidden.
+            // Clean look (Xi, 2026-12-26/27): every category collapsible like
+            // Advanced & Experimental, all collapsed by default for neatness.
+            // Search filters sections by keyword and forces categories open
+            // so matches are never hidden.
 
             if (showBrowserCategory) {
-                item(key = "cat_browser") { SettingsCategoryHeader("BROWSER") }
+                item(key = "cat_browser") {
+                    SettingsCollapsibleCategoryHeader(
+                        title = "BROWSER",
+                        subtitle = "Search · Appearance · New Tab · Media · Downloads · Default Browser",
+                        icon = Icons.Default.Language,
+                        expanded = showBrowserChildren,
+                        searching = searching,
+                        onToggle = { browserExpanded = !browserExpanded }
+                    )
+                }
             }
 
-            if (showSearch) {
+            if (showBrowserChildren && showSearch) {
                 item(key = "search_section") {
                     GlassySettingsCard(
                         title = "SEARCH & GENERAL",
@@ -302,7 +316,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showAppearance) {
+            if (showBrowserChildren && showAppearance) {
                 item(key = "appearance_section") {
                     GlassySettingsCard(
                         title = "APPEARANCE & THEME",
@@ -513,7 +527,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showNewTab) {
+            if (showBrowserChildren && showNewTab) {
                 item(key = "new_tab_section") {
                     GlassySettingsCard(
                         title = "NEW TAB PAGE",
@@ -609,7 +623,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showMedia) {
+            if (showBrowserChildren && showMedia) {
                 item(key = "media_section") {
                     GlassySettingsCard(
                         title = "MEDIA & BACKGROUND PLAYBACK",
@@ -641,7 +655,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showDownloads) {
+            if (showBrowserChildren && showDownloads) {
                 item(key = "downloads_section") {
                     GlassySettingsCard(
                         title = "DOWNLOADS & EXTERNAL TOOLS",
@@ -702,7 +716,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showDefaultBrowser) {
+            if (showBrowserChildren && showDefaultBrowser) {
                 item(key = "default_browser_section") {
                     GlassySettingsCard(
                         title = "DEFAULT BROWSER",
@@ -780,10 +794,19 @@ fun SettingsScreen(
             }
 
             if (showPrivacyCategory) {
-                item(key = "cat_privacy") { SettingsCategoryHeader("PRIVACY & SECURITY") }
+                item(key = "cat_privacy") {
+                    SettingsCollapsibleCategoryHeader(
+                        title = "PRIVACY & SECURITY",
+                        subtitle = "Ad blocker · Cookies · Tracking & Consent · HTTPS & Data",
+                        icon = Icons.Default.Security,
+                        expanded = showPrivacyChildren,
+                        searching = searching,
+                        onToggle = { privacyExpanded = !privacyExpanded }
+                    )
+                }
             }
 
-            if (showPrivacy1) {
+            if (showPrivacyChildren && showPrivacy1) {
                 item(key = "privacy_section") {
                     GlassySettingsCard(
                         title = "PRIVACY & SECURITY",
@@ -851,7 +874,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showPrivacy2) {
+            if (showPrivacyChildren && showPrivacy2) {
                 item(key = "privacy_section_2") {
                     GlassySettingsCard(
                         title = "TRACKING & CONSENT",
@@ -948,7 +971,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (showPrivacy3) {
+            if (showPrivacyChildren && showPrivacy3) {
                 item(key = "privacy_section_3") {
                     GlassySettingsCard(
                         title = "HTTPS & DATA",
@@ -1021,14 +1044,23 @@ fun SettingsScreen(
             }
 
             if (showSystemCategory) {
-                item(key = "cat_system") { SettingsCategoryHeader("SYSTEM") }
+                item(key = "cat_system") {
+                    SettingsCollapsibleCategoryHeader(
+                        title = "SYSTEM",
+                        subtitle = "Updates · About & Engine",
+                        icon = Icons.Default.Settings,
+                        expanded = showSystemChildren,
+                        searching = searching,
+                        onToggle = { systemExpanded = !systemExpanded }
+                    )
+                }
             }
 
-            if (showUpdates) {
+            if (showSystemChildren && showUpdates) {
                 updateItems()
             }
 
-            if (showAbout) {
+            if (showSystemChildren && showAbout) {
                 item(key = "about_section") {
                     GlassySettingsCard(
                         title = "ABOUT & ENGINE",
@@ -1129,59 +1161,14 @@ fun SettingsScreen(
 
             if (showAdvancedHeader) {
                 item(key = "advanced_header") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(enabled = !searching) { advancedExpanded = !advancedExpanded }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Science,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ADVANCED & EXPERIMENTAL",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "MCP server · Keep run Foreground · Diagnostics",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!searching) {
-                                Icon(
-                                    imageVector = if (showAdvancedChildren)
-                                        Icons.Default.KeyboardArrowUp
-                                    else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (showAdvancedChildren)
-                                        "Collapse advanced settings"
-                                    else "Expand advanced settings",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                    SettingsCollapsibleCategoryHeader(
+                        title = "ADVANCED & EXPERIMENTAL",
+                        subtitle = "MCP server · Keep run Foreground · Diagnostics",
+                        icon = Icons.Default.Science,
+                        expanded = showAdvancedChildren,
+                        searching = searching,
+                        onToggle = { advancedExpanded = !advancedExpanded }
+                    )
                 }
             }
 
@@ -1328,17 +1315,82 @@ internal fun settingsQueryMatches(query: String, keywords: String): Boolean {
     return tokens.all { it in haystack }
 }
 
-/** Small category label above a group of settings cards. */
+/**
+ * Category children are visible when the category is expanded, or while
+ * searching (a match must never stay hidden behind a collapsed header).
+ * Pure so it is unit-testable.
+ */
+internal fun settingsCategoryChildrenVisible(expanded: Boolean, searching: Boolean): Boolean =
+    expanded || searching
+
+/**
+ * Collapsible category header card (same pattern for every category,
+ * modelled on Advanced & Experimental): tap to expand/collapse, chevron
+ * shows state, subtitle lists what is inside. While searching the
+ * category is forced open and the header is not tappable.
+ */
 @Composable
-internal fun SettingsCategoryHeader(title: String) {
-    Text(
-        text = title,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.2.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
-    )
+internal fun SettingsCollapsibleCategoryHeader(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    searching: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = !searching, onClick = onToggle)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!searching) {
+                Icon(
+                    imageVector = if (expanded)
+                        Icons.Default.KeyboardArrowUp
+                    else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded)
+                        "Collapse $title settings"
+                    else "Expand $title settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 @Composable
