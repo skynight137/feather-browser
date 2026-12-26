@@ -1,5 +1,6 @@
 package com.sky.browser.mcp
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
@@ -404,6 +405,10 @@ object McpTools {
     // it on the Redmi with browserForeground=false, then drop the
     // Experimental badge. Do not claim background screenshot fixed
     // from emulator/foreground evidence.
+    // Runs on an MCP server (worker) thread; every WebView touch below is
+    // marshalled through onMain. AGP 9.5 lint infers a main-thread
+    // requirement from the onMain lambda and flags the polling loop.
+    @SuppressLint("ThreadConstraint")
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         // Wait for the page to finish loading before capturing: a
