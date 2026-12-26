@@ -20,7 +20,7 @@ kotlinxCoroutinesCore = "1.10.2"
 webkit = "1.12.1"
 media = "1.7.0"
 robolectric = "4.16.1"
-roborazzi = "1.59.0"
+roborazzi = "1.82.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
