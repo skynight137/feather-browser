@@ -48,13 +48,13 @@ object McpServer {
                 bind(InetSocketAddress(McpSettings.PORT))
             }
         } catch (e: Throwable) {
-            McpSettings.audit("server failed to bind :${McpSettings.PORT}: ${e.message}")
+            McpSettings.log(McpLogEntry(System.currentTimeMillis(), "server_bind", false, 0, error = McpLog.sanitizeError("bind :${McpSettings.PORT}: ${e.message}")))
             return false
         }
         socket = server
         running.set(true)
         McpSettings.setRunning(true)
-        McpSettings.audit("server started on :${McpSettings.PORT}${McpSettings.PATH}")
+        McpSettings.log(McpLogEntry(System.currentTimeMillis(), "server_start", true, 0))
         Thread({
             while (running.get()) {
                 val client = try {
@@ -75,7 +75,7 @@ object McpServer {
         socket = null
         sessions.clear()
         McpSettings.setRunning(false)
-        McpSettings.audit("server stopped")
+        McpSettings.log(McpLogEntry(System.currentTimeMillis(), "server_stop", true, 0))
     }
 
     // ---- HTTP layer ----
@@ -108,17 +108,17 @@ object McpServer {
             // reach the LAN listener.
             val origin = headers["origin"]
             if (origin != null && !isLoopbackOrigin(origin)) {
-                McpSettings.audit("origin rejected from $remote: $origin")
+                McpSettings.log(McpLogEntry(System.currentTimeMillis(), "origin_rejected", false, 0, error = McpLog.sanitizeError("origin domain: ${McpLog.domainOf(origin) ?: "unknown"}")))
                 return respond(out, 403, "Forbidden", errorJson(null, -32000, "Origin not allowed"))
             }
             if (!rateAllowed(remote)) {
-                McpSettings.audit("rate limited $remote")
+                McpSettings.log(McpLogEntry(System.currentTimeMillis(), "rate_limited", false, 0))
                 return respond(out, 429, "Too Many Requests", errorJson(null, -32000, "Rate limit exceeded"))
             }
             val auth = headers["authorization"] ?: ""
             val token = auth.removePrefix("Bearer ").removePrefix("bearer ").trim()
             if (!auth.startsWith("Bearer ", true) || !McpSettings.tokenMatches(token)) {
-                McpSettings.audit("auth rejected from $remote")
+                McpSettings.log(McpLogEntry(System.currentTimeMillis(), "auth_rejected", false, 0))
                 return respond(
                     out, 401, "Unauthorized",
                     errorJson(null, -32001, "Missing or invalid bearer token"),
@@ -264,7 +264,7 @@ object McpServer {
                 val negotiated = if (requested in SUPPORTED_PROTOCOLS) requested else SUPPORTED_PROTOCOLS.first()
                 val sessionId = UUID.randomUUID().toString()
                 sessions.add(sessionId)
-                McpSettings.audit("initialize from ${params.optJSONObject("clientInfo")?.optString("name") ?: "client"} ($negotiated)")
+                McpSettings.log(McpLogEntry(System.currentTimeMillis(), "initialize", true, 0))
                 Triple(200, resultJson(id, JSONObject()
                     .put("protocolVersion", negotiated)
                     .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))

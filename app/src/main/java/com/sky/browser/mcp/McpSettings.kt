@@ -37,7 +37,6 @@ object McpSettings {
 
     private const val PREFS = "mcp_server"
     private const val KEY_ALIAS = "sky_mcp_token_key"
-    private const val AUDIT_CAP = 200
 
     data class State(
         val enabled: Boolean = false,
@@ -47,7 +46,7 @@ object McpSettings {
         /** null = all non-private profiles in scope; otherwise explicit set. */
         val allowedProfileIds: Set<String>? = null,
         val running: Boolean = false,
-        val audit: List<String> = emptyList()
+        val log: List<McpLogEntry> = emptyList()
     )
 
     private val _state = MutableStateFlow(State())
@@ -69,7 +68,7 @@ object McpSettings {
             allowedProfileIds = p.getString("allowed_profiles", null)
                 ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
                 ?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet() },
-            audit = loadAudit(p)
+            log = McpLog.entriesFromJson(p.getString("mcp_log", null))
         )
     }
 
@@ -140,7 +139,7 @@ object McpSettings {
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         requirePrefs().edit { putString("token_enc", encrypt(token)) }
         cachedToken = token
-        audit("token regenerated")
+        log(McpLogEntry(System.currentTimeMillis(), "token_regenerated", true, 0))
         return token
     }
 
@@ -188,70 +187,68 @@ object McpSettings {
         String(cipher.doFinal(Base64.decode(bodyB64, Base64.NO_WRAP)), Charsets.UTF_8)
     }.getOrNull()
 
-    // ---- Audit log (capped, newest first) ----
+    // ---- MCP log (minimal development records, capped, newest first) ----
 
-    // Audit writes are coalesced: audit() only appends to an in-memory
-    // pending list and (re)arms a 1s debounce; the flush (state emission +
-    // rewriting the 200-entry JSONArray to SharedPreferences) runs once on
-    // a background thread. Previously every MCP request paid the full
-    // JSONArray serialization + prefs write synchronously on the request
-    // thread and emitted a new state, invalidating Settings layout per
-    // request while the user scrolled.
-    private val auditLock = Any()
-    private val pendingAudit = ArrayDeque<String>()
-    private val auditExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "mcp-audit").apply { isDaemon = true }
+    // Writes are coalesced like the old audit log: log() appends to an
+    // in-memory pending list and (re)arms a 1s debounce; the flush (state
+    // emission + prefs write) runs once on a background thread so MCP
+    // requests never pay serialization on the request thread.
+    private val logLock = Any()
+    private val pendingLog = ArrayDeque<McpLogEntry>()
+    private val logExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mcp-log").apply { isDaemon = true }
     }
-    private var auditFlush: java.util.concurrent.ScheduledFuture<*>? = null
+    private var logFlush: java.util.concurrent.ScheduledFuture<*>? = null
 
-    fun audit(entry: String) {
-        val stamped = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}  $entry"
-        synchronized(auditLock) {
-            pendingAudit.addFirst(stamped)
-            while (pendingAudit.size > AUDIT_CAP) pendingAudit.removeLast()
-            auditFlush?.cancel(false)
-            auditFlush = auditExecutor.schedule({ flushAudit() }, 1, java.util.concurrent.TimeUnit.SECONDS)
+    fun log(entry: McpLogEntry) {
+        synchronized(logLock) {
+            pendingLog.addFirst(entry)
+            while (pendingLog.size > McpLog.CAP) pendingLog.removeLast()
+            logFlush?.cancel(false)
+            logFlush = logExecutor.schedule({ flushLog() }, 1, java.util.concurrent.TimeUnit.SECONDS)
         }
     }
 
-    private fun flushAudit() {
-        val drained: List<String>
-        synchronized(auditLock) {
-            if (pendingAudit.isEmpty()) return
-            drained = pendingAudit.toList()
-            pendingAudit.clear()
+    private fun flushLog() {
+        val drained: List<McpLogEntry>
+        synchronized(logLock) {
+            if (pendingLog.isEmpty()) return
+            drained = pendingLog.toList()
+            pendingLog.clear()
         }
-        val next = (drained + _state.value.audit).take(AUDIT_CAP)
-        update { it.copy(audit = next) }
-        prefs?.edit { putString("audit", JSONArray(next).toString()) }
+        val next = (drained + _state.value.log).take(McpLog.CAP)
+        update { it.copy(log = next) }
+        prefs?.edit { putString("mcp_log", McpLog.entriesToJson(next).toString()) }
     }
 
-    /** Full audit log as plain text for file export (never rendered in UI). */
-    fun auditExportText(): String {
-        val pending = synchronized(auditLock) { pendingAudit.toList() }
-        val all = (pending + _state.value.audit).take(AUDIT_CAP)
+    private fun allLogEntries(): List<McpLogEntry> {
+        val pending = synchronized(logLock) { pendingLog.toList() }
+        return (pending + _state.value.log).take(McpLog.CAP)
+    }
+
+    /** MCP log as plain text for file export (never rendered in UI). */
+    fun logExportText(): String {
+        val all = allLogEntries()
         return buildString {
-            appendLine("Sky MCP audit log (newest first, cap $AUDIT_CAP)")
+            appendLine("Sky MCP log (newest first, cap ${McpLog.CAP})")
+            appendLine("tool result duration fg/bg domain title error — no URLs, scripts, or cookies")
             if (all.isEmpty()) appendLine("No MCP calls recorded.")
-            else all.forEach { appendLine(it) }
+            else all.forEach { appendLine(it.toLine()) }
         }
     }
 
-    fun auditCount(): Int = _state.value.audit.size
+    /** MCP log as JSON, embedded in the diagnostics export. */
+    fun logExportJson(): JSONArray = McpLog.entriesToJson(allLogEntries())
 
-    fun clearAudit() {
-        synchronized(auditLock) {
-            pendingAudit.clear()
-            auditFlush?.cancel(false)
+    fun logCount(): Int = allLogEntries().size
+
+    fun clearLog() {
+        synchronized(logLock) {
+            pendingLog.clear()
+            logFlush?.cancel(false)
         }
-        update { it.copy(audit = emptyList()) }
-        prefs?.edit { remove("audit") }
-    }
-
-    private fun loadAudit(p: SharedPreferences): List<String> {
-        val raw = p.getString("audit", null) ?: return emptyList()
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+        update { it.copy(log = emptyList()) }
+        prefs?.edit { remove("mcp_log"); remove("audit") }
     }
 
     @Volatile private var cachedLanAddress: String? = null

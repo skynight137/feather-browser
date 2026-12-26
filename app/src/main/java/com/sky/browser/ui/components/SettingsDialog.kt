@@ -92,7 +92,7 @@ fun SettingsScreen(
     val supportsMaterialYou = remember {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     }
-    // MCP state collected once here (audit stripped in the holder) so the
+    // MCP state collected once here (log stripped in the holder) so the
     // MCP blocks below can be separate LazyColumn items.
     val mcpHolder = rememberMcpSettingsHolder()
 
@@ -122,7 +122,7 @@ fun SettingsScreen(
     val showAbout = matches("about engine version webview source code github developer")
     val showKeepFg = matches("keep run foreground experimental background notification preview render")
     val showMcp = matches(
-        "mcp server pairing token qr evaluate_js javascript cookies private tabs profile scope audit log endpoint port"
+        "mcp server pairing token qr evaluate_js javascript cookies private tabs profile scope mcp log endpoint port"
     )
     val showDiagnostics = matches("diagnostics export freeze stall frame timings clear stalls")
     val showBrowserCategory =
@@ -153,7 +153,8 @@ fun SettingsScreen(
                 val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
                         val extra = org.json.JSONObject()
-                            .put("mcpAuditEntries", com.sky.browser.mcp.McpSettings.auditCount())
+                            .put("mcpLogEntries", com.sky.browser.mcp.McpSettings.logCount())
+                            .put("mcpLog", com.sky.browser.mcp.McpSettings.logExportJson())
                         context.contentResolver.openOutputStream(uri)?.use {
                             it.write(Diagnostics.exportJson(context, extra).toByteArray(Charsets.UTF_8))
                         } ?: error("no output stream")

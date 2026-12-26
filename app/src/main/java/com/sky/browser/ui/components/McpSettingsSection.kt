@@ -56,15 +56,15 @@ import kotlinx.coroutines.withContext
  * Settings > MCP server, split across several LazyColumn items.
  *
  * Previously the whole section (intro + token + opt-ins + profile scope +
- * audit log) was ONE giant LazyColumn item. LazyColumn prefetches the next
+ * MCP log) was ONE giant LazyColumn item. LazyColumn prefetches the next
  * item while the previous section is on screen, so composing/measuring that
- * multi-screen-tall card happened on the scroll path; worse, the audit log
+ * multi-screen-tall card happened on the scroll path; worse, the MCP log
  * lived inside the same item, so every MCP request invalidated the whole
- * card's measure. Now each block is its own item and the audit block is
+ * card's measure. Now each block is its own item and the log block is
  * fixed-height with a 10-line cap, so a request only remeasures that block.
  *
- * State is collected once in [rememberMcpSettingsHolder] (audit stripped,
- * so per-request audit emissions never recompose Settings); each item reads
+ * State is collected once in [rememberMcpSettingsHolder] (log stripped,
+ * so per-request log emissions never recompose Settings); each item reads
  * only the snapshot state it renders.
  */
 class McpSettingsHolder internal constructor(
@@ -100,7 +100,7 @@ fun rememberMcpSettingsHolder(): McpSettingsHolder {
     val context = LocalContext.current
     LaunchedEffect(Unit) { McpSettings.init(context) }
     val state = remember {
-        McpSettings.state.map { it.copy(audit = emptyList()) }.distinctUntilChanged()
+        McpSettings.state.map { it.copy(log = emptyList()) }.distinctUntilChanged()
     }.collectAsState(initial = McpSettings.State())
     val profilesFlow = remember { McpRegistry.viewModel()?.profiles }
     val profiles: State<List<BrowserProfile>> =
@@ -137,7 +137,7 @@ fun LazyListScope.mcpSettingsItems(holder: McpSettingsHolder, enabled: Boolean) 
         item(key = "mcp_token") { McpTokenCard(holder) }
         item(key = "mcp_optins") { McpOptInsCard(holder) }
         item(key = "mcp_scope") { McpScopeCard(holder) }
-        item(key = "mcp_audit") { McpAuditCard() }
+        item(key = "mcp_log") { McpLogCard() }
     }
 }
 
@@ -293,12 +293,12 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
 }
 
 /**
- * Audit log is NOT rendered in Settings (Xi: export file only, cheaper).
- * This card only offers SAF export + clear; no audit flow is collected
+ * MCP log is NOT rendered in Settings (Xi: export file only, cheaper).
+ * This card only offers SAF export + clear; no log flow is collected
  * here, so MCP requests never recompose or remeasure Settings.
  */
 @Composable
-private fun McpAuditCard() {
+private fun McpLogCard() {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(
@@ -309,33 +309,34 @@ private fun McpAuditCard() {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.use {
-                            it.write(McpSettings.auditExportText().toByteArray(Charsets.UTF_8))
+                            it.write(McpSettings.logExportText().toByteArray(Charsets.UTF_8))
                         } ?: error("no output stream")
                     }.isSuccess
                 }
                 Toast.makeText(
                     context,
-                    if (ok) "Audit log exported" else "Audit log export failed",
+                    if (ok) "MCP log exported" else "MCP log export failed",
                     Toast.LENGTH_SHORT
                 ).show()
             }
         }
     }
-    McpCard("MCP AUDIT LOG") {
+    McpCard("MCP LOG") {
         Text(
-            "Audit entries are stored on device only and not shown here. " +
-                "Export them to a file when needed.",
+            "Minimal tool-call records (tool, result, duration, domain, title, "
+                + "failure reason) stored on device only, also included in "
+                + "diagnostics export. No URLs, scripts, or cookies.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
         Row {
-            Button(onClick = { exportLauncher.launch("sky-mcp-audit.txt") }) {
-                Text("Export audit log")
+            Button(onClick = { exportLauncher.launch("sky-mcp-log.txt") }) {
+                Text("Export MCP log")
             }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = {
-                McpSettings.clearAudit()
-                Toast.makeText(context, "Audit log cleared", Toast.LENGTH_SHORT).show()
+                McpSettings.clearLog()
+                Toast.makeText(context, "MCP log cleared", Toast.LENGTH_SHORT).show()
             }) { Text("Clear") }
         }
     }

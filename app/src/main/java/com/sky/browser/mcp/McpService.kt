@@ -26,8 +26,8 @@ import com.sky.browser.R
  * result, time, and foreground/background state, so MCP use stays
  * visible/trackable from the shade while Sky is backgrounded — MCP
  * tools keep working in the background even when screenshot cannot
- * (see TODO in McpTools.screenshot). Tool arguments are never shown
- * (URLs/scripts/cookies stay out of the notification).
+ * (see TODO in McpTools.screenshot). Page domain + title are shown;
+ * tool arguments never are (full URLs/scripts/cookies stay out).
  */
 class McpService : Service() {
 
@@ -150,6 +150,7 @@ class McpService : Service() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(
                 "Background control on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser\n" +
                     status + "\n" +
+                    pageLine() +
                     "App: ${if (McpRegistry.activityResumed) "foreground" else "background"} · " +
                     "Keep run Foreground (Experimental): " +
                     if (com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) "ON" else "OFF"
@@ -157,7 +158,7 @@ class McpService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
-            .addAction(0, "Stop", stopIntent)
+            .addAction(0, "Stop MCP", stopIntent)
             .build()
     }
 
@@ -172,6 +173,14 @@ class McpService : Service() {
         @Volatile private var lastDetail: String? = null
         @Volatile private var lastAtMs: Long = 0L
         @Volatile private var callCount: Int = 0
+        @Volatile private var lastDomain: String? = null
+        @Volatile private var lastTitle: String? = null
+
+        private fun pageLine(): String {
+            val domain = lastDomain ?: return ""
+            val title = lastTitle?.let { " — $it" } ?: ""
+            return "Page: $domain$title\n"
+        }
 
         private fun statusLine(): String {
             val tool = lastTool ?: return "No MCP calls yet this session"
@@ -188,9 +197,14 @@ class McpService : Service() {
          * when the service is not running. Detail is the tool result
          * summary/error only — never arguments.
          */
-        fun reportToolCall(name: String, ok: Boolean, detail: String? = null) {
+        fun reportToolCall(
+            name: String, ok: Boolean, detail: String? = null,
+            domain: String? = null, title: String? = null
+        ) {
             lastTool = name
             lastOk = ok
+            lastDomain = domain
+            lastTitle = title
             lastDetail = detail?.replace(Regex("\\s+"), " ")?.take(120)
             lastAtMs = System.currentTimeMillis()
             callCount++

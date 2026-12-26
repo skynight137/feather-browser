@@ -92,22 +92,53 @@ object McpTools {
 
     /** Returns the MCP result object ({content:[...], isError?}). */
     fun call(name: String, args: JSONObject): JSONObject {
-        // Track MCP activity in the McpService notification so use is
-        // visible while Sky is backgrounded (arguments never shown).
+        // Track MCP activity in the McpService notification + MCP log so
+        // use is visible/diagnosable while Sky is backgrounded. Recorded:
+        // tool, result, duration, page domain + title, failure reason.
+        // Never recorded/shown: full URLs, scripts, cookies, arguments.
+        val startedAt = System.currentTimeMillis()
+        fun record(ok: Boolean, error: String?) {
+            val (domain, title) = pageContext(name, args)
+            val cleanError = McpLog.sanitizeError(error)
+            McpSettings.log(
+                McpLogEntry(
+                    atMs = startedAt, tool = name, ok = ok,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                    domain = domain, title = title, error = cleanError,
+                    foreground = McpRegistry.activityResumed
+                )
+            )
+            McpService.reportToolCall(name, ok, cleanError, domain, title)
+        }
         return try {
             val result = dispatch(name, args)
-            McpSettings.audit("$name ok")
-            McpService.reportToolCall(name, ok = true)
+            record(ok = true, error = null)
             result
         } catch (e: McpToolException) {
-            McpSettings.audit("$name refused: ${e.message}")
-            McpService.reportToolCall(name, ok = false, detail = e.message)
+            record(ok = false, error = e.message)
             errorResult(e.message ?: "refused")
         } catch (e: Throwable) {
-            McpSettings.audit("$name error: ${e.message}")
-            McpService.reportToolCall(name, ok = false, detail = e.message)
+            record(ok = false, error = e.message)
             errorResult("Error: ${e.message}")
         }
+    }
+
+    /**
+     * Domain + title of the page a call touched, for the log/notification.
+     * Cookie tools name their own URL, so their domain comes from the
+     * argument (host only); everything else uses the active tab. Private
+     * tabs contribute nothing.
+     */
+    private fun pageContext(name: String, args: JSONObject): Pair<String?, String?> {
+        if (name == "get_cookies" || name == "set_cookies") {
+            McpLog.domainOf(args.optString("url"))?.let { return it to null }
+        }
+        val vm = McpRegistry.viewModel() ?: return McpLog.domainOf(args.optString("url")) to null
+        val tab = vm.currentTabs.value.firstOrNull { it.id == vm.activeTabId.value }
+            ?: return McpLog.domainOf(args.optString("url")) to null
+        if (tab.isPrivate) return null to null
+        val domain = McpLog.domainOf(tab.url) ?: McpLog.domainOf(args.optString("url"))
+        return domain to McpLog.cleanTitle(tab.title)
     }
 
     private fun textResult(text: String): JSONObject = JSONObject()
