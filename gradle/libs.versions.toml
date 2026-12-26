@@ -19,7 +19,7 @@ kotlinxCoroutinesAndroid = "1.11.0"
 kotlinxCoroutinesCore = "1.11.0"
 webkit = "1.12.1"
 media = "1.8.0"
-robolectric = "4.16.1"
+robolectric = "4.18.1"
 roborazzi = "1.82.0"
 
 [libraries]
@@ -56,7 +56,7 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 # i-suffix together with the robolectric version. SDK 34 = explicit @Config in
 # tests; SDK 36 = default from targetSdk for tests without @Config.
 robolectric-android-all-sdk34 = { group = "org.robolectric", name = "android-all-instrumented", version = "14-robolectric-10818077-i7" }
-robolectric-android-all-sdk36 = { group = "org.robolectric", name = "android-all-instrumented", version = "16-robolectric-13921718-i7" }
+robolectric-android-all-sdk36 = { group = "org.robolectric", name = "android-all-instrumented", version = "16-robolectric-13921718-2-i7" }
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 roborazzi-junit-rule = { group = "io.github.takahirom.roborazzi", name = "roborazzi-junit-rule", version.ref = "roborazzi" }
