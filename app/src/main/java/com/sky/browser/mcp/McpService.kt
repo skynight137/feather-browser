@@ -20,6 +20,14 @@ import com.sky.browser.R
  * Foreground service that owns the MCP listener. Running it is the visible
  * signal that the browser is remotely controllable: persistent notification
  * with a Stop action while the server is up. Server OFF = no listener.
+ *
+ * The notification is also the background activity tracker (Xi,
+ * 2026-12-26): every MCP tool call updates it with the last tool,
+ * result, time, and foreground/background state, so MCP use stays
+ * visible/trackable from the shade while Sky is backgrounded — MCP
+ * tools keep working in the background even when screenshot cannot
+ * (see TODO in McpTools.screenshot). Tool arguments are never shown
+ * (URLs/scripts/cookies stay out of the notification).
  */
 class McpService : Service() {
 
@@ -44,7 +52,9 @@ class McpService : Service() {
     override fun onCreate() {
         super.onCreate()
         McpSettings.init(this)
+        com.sky.browser.foreground.KeepRunForegroundSettings.init(this)
         ensureChannel()
+        instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -84,6 +94,7 @@ class McpService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         McpRegistry.setMcpKeepAlive(false)
         releaseWakeLock()
         McpServer.stop()
@@ -121,10 +132,18 @@ class McpService : Service() {
             Intent(this, McpService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val status = statusLine()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Sky MCP server running")
-            .setContentText("Background control on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser")
+            .setContentText(status)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "Background control on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser\n" +
+                    status + "\n" +
+                    "App: ${if (McpRegistry.activityResumed) "foreground" else "background"} · " +
+                    "Keep run Foreground (Experimental): " +
+                    if (com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) "ON" else "OFF"
+            ))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
@@ -136,6 +155,41 @@ class McpService : Service() {
         private const val CHANNEL_ID = "mcp_server"
         private const val NOTIFICATION_ID = 8765
         const val ACTION_STOP = "com.sky.browser.mcp.STOP"
+
+        @Volatile private var instance: McpService? = null
+        @Volatile private var lastTool: String? = null
+        @Volatile private var lastOk: Boolean = true
+        @Volatile private var lastDetail: String? = null
+        @Volatile private var lastAtMs: Long = 0L
+        @Volatile private var callCount: Int = 0
+
+        private fun statusLine(): String {
+            val tool = lastTool ?: return "No MCP calls yet this session"
+            val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date(lastAtMs))
+            val mark = if (lastOk) "✓" else "✗"
+            val detail = lastDetail?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""
+            return "Last: $tool $mark $time (#$callCount)$detail"
+        }
+
+        /**
+         * Record one MCP tool call in the persistent notification.
+         * Called from server threads; notify() is thread-safe. No-op
+         * when the service is not running. Detail is the tool result
+         * summary/error only — never arguments.
+         */
+        fun reportToolCall(name: String, ok: Boolean, detail: String? = null) {
+            lastTool = name
+            lastOk = ok
+            lastDetail = detail?.replace(Regex("\\s+"), " ")?.take(120)
+            lastAtMs = System.currentTimeMillis()
+            callCount++
+            val svc = instance ?: return
+            runCatching {
+                val manager = svc.getSystemService(NotificationManager::class.java)
+                manager?.notify(NOTIFICATION_ID, svc.buildNotification())
+            }
+        }
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(

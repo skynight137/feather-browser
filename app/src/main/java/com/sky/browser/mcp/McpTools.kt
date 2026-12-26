@@ -89,15 +89,20 @@ object McpTools {
 
     /** Returns the MCP result object ({content:[...], isError?}). */
     fun call(name: String, args: JSONObject): JSONObject {
+        // Track MCP activity in the McpService notification so use is
+        // visible while Sky is backgrounded (arguments never shown).
         return try {
             val result = dispatch(name, args)
             McpSettings.audit("$name ok")
+            McpService.reportToolCall(name, ok = true)
             result
         } catch (e: McpToolException) {
             McpSettings.audit("$name refused: ${e.message}")
+            McpService.reportToolCall(name, ok = false, detail = e.message)
             errorResult(e.message ?: "refused")
         } catch (e: Throwable) {
             McpSettings.audit("$name error: ${e.message}")
+            McpService.reportToolCall(name, ok = false, detail = e.message)
             errorResult("Error: ${e.message}")
         }
     }
@@ -387,6 +392,18 @@ object McpTools {
         return true
     }
 
+    // TODO(foreground-experimental, Xi 2026-12-26, dev-7 Redmi):
+    // Keep run Foreground is Experimental. When the app is fully
+    // backgrounded on a real device, the tab WebView is killed / not
+    // loaded ("Tab WebView is not loaded") despite the KeepFG service
+    // and its render loop, so MCP screenshot always fails in the
+    // background there. Other MCP tools keep working backgrounded,
+    // and screenshot works foreground/PiP (browserForeground=true)
+    // and on the emulator. Future work: keep/revive the WebView
+    // itself while backgrounded (not just the render cache), prove
+    // it on the Redmi with browserForeground=false, then drop the
+    // Experimental badge. Do not claim background screenshot fixed
+    // from emulator/foreground evidence.
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         // Wait for the page to finish loading before capturing: a
