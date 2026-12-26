@@ -294,7 +294,7 @@ object ProfileProxyManager {
         desiredProxyRule = desiredRule
         desiredBlocked = invalid
 
-        if (!isWebViewProxySupported()) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             appliedProxyRule = desiredRule
             if (parsed != null || invalid) {
                 android.util.Log.w(

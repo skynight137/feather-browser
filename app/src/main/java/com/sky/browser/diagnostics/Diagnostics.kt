@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
-import android.webkit.WebView
 import com.sky.browser.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -149,7 +148,7 @@ object Diagnostics {
     }
 
     // ---- Export ----
-    fun exportJson(extra: JSONObject = JSONObject()): String {
+    fun exportJson(context: Context, extra: JSONObject = JSONObject()): String {
         val frames = synchronized(frameDurationsMs) { frameDurationsMs.toList() }
         val sorted = frames.sorted()
         fun pct(p: Double): Long =
@@ -160,11 +159,10 @@ object Diagnostics {
             .put("versionCode", BuildConfig.VERSION_CODE)
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            .put("webView", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
-                }.getOrNull() ?: "unknown"
-            } else "unknown (API <26)")
+            .put("webView", runCatching {
+                androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)
+                    ?.let { "${it.packageName} ${it.versionName}" }
+            }.getOrNull() ?: "unknown")
             .put("exportedAtEpochMs", System.currentTimeMillis())
             .put("settingsFrames", JSONObject()
                 .put("count", frames.size)

@@ -823,7 +823,7 @@ class SkyUserScriptBridge(
                 // authoritative even if profile assignment fell back.
                 val cookieManager: CookieManager = runCatching {
                     val webView = webViewRef.get()
-                    if (webView != null && WebViewProfileManager.isSupported()) {
+                    if (webView != null && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
                         androidx.webkit.WebViewCompat.getProfile(webView).cookieManager
                     } else {
                         WebViewProfileManager.cookieManagerFor(profileIdProvider())

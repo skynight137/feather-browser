@@ -1,5 +1,7 @@
 package com.sky.browser.mcp
 
+import androidx.core.graphics.withScale
+import androidx.core.graphics.get
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
@@ -378,7 +380,7 @@ object McpTools {
         while (x < bitmap.width) {
             var y = stepY / 2
             while (y < bitmap.height) {
-                val px = bitmap.getPixel(x, y)
+                val px = bitmap[x, y]
                 val a = android.graphics.Color.alpha(px)
                 if (a > 8) {
                     val r = android.graphics.Color.red(px)
@@ -520,13 +522,10 @@ object McpTools {
                     val picture = runCatching { webView.capturePicture() }.getOrNull()
                     if (picture != null && picture.width > 0 && picture.height > 0) {
                         canvas.drawColor(android.graphics.Color.WHITE)
-                        canvas.save()
-                        canvas.scale(
+                        canvas.withScale(
                             width.toFloat() / picture.width,
                             height.toFloat() / picture.height
-                        )
-                        picture.draw(canvas)
-                        canvas.restore()
+                        ) { picture.draw(canvas) }
                     }
                 }
                 val out = ByteArrayOutputStream()

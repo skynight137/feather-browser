@@ -32,17 +32,25 @@ import com.sky.browser.R
 class McpService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLockHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val wakeLockRenewal = object : Runnable {
+        override fun run() {
+            acquireWakeLock()
+            wakeLockHandler.postDelayed(this, 9 * 60 * 1000L)
+        }
+    }
 
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(PowerManager::class.java) ?: return
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sky:mcp-background").apply {
             setReferenceCounted(false)
-            acquire()
+            acquire(10 * 60 * 1000L) // bounded; service re-acquires while running
         }
     }
 
     private fun releaseWakeLock() {
+        wakeLockHandler.removeCallbacks(wakeLockRenewal)
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
     }
@@ -71,6 +79,8 @@ class McpService : Service() {
         }
         McpRegistry.setMcpKeepAlive(true)
         acquireWakeLock()
+        wakeLockHandler.removeCallbacks(wakeLockRenewal)
+        wakeLockHandler.postDelayed(wakeLockRenewal, 9 * 60 * 1000L)
         if (!McpServer.start()) {
             android.widget.Toast.makeText(
                 this,

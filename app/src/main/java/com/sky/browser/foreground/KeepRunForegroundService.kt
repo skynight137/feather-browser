@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -60,6 +61,7 @@ class KeepRunForegroundService : Service() {
                 stopSelfClean()
                 return
             }
+            acquireWakeLock() // renew bounded wakelock while running
             handler.postDelayed(this, renderActiveTab())
         }
     }
@@ -95,7 +97,7 @@ class KeepRunForegroundService : Service() {
         // render size is what stresses SystemUI.
         val preview = if (bitmap.width > NOTIFICATION_MAX_WIDTH) {
             val h = (bitmap.height.toFloat() * NOTIFICATION_MAX_WIDTH / bitmap.width).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(bitmap, NOTIFICATION_MAX_WIDTH, h, true)
+            bitmap.scale(NOTIFICATION_MAX_WIDTH, h)
         } else bitmap
         lastPreview = preview
         lastTitle = webView.title
@@ -189,7 +191,7 @@ class KeepRunForegroundService : Service() {
         val pm = getSystemService(PowerManager::class.java) ?: return
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sky:keep-run-foreground").apply {
             setReferenceCounted(false)
-            acquire()
+            acquire(10 * 60 * 1000L) // bounded; service re-acquires while running
         }
     }
 

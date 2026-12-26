@@ -1,5 +1,7 @@
 package com.sky.browser.foreground
 
+import androidx.core.graphics.withTranslation
+import androidx.core.graphics.get
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -54,7 +56,7 @@ object PageRender {
         while (x < bitmap.width) {
             var y = stepY / 2
             while (y < bitmap.height) {
-                val px = bitmap.getPixel(x, y)
+                val px = bitmap[x, y]
                 if (Color.alpha(px) > 8) {
                     if (Color.red(px) < 248 || Color.green(px) < 248 || Color.blue(px) < 248) {
                         return false
@@ -129,10 +131,9 @@ object PageRender {
                     // current scroll so a scrolled page previews the
                     // scrolled viewport, not the top.
                     canvas.drawColor(Color.WHITE)
-                    canvas.save()
-                    canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
-                    picture.draw(canvas)
-                    canvas.restore()
+                    canvas.withTranslation(-scrollX.toFloat(), -scrollY.toFloat()) {
+                        picture.draw(canvas)
+                    }
                 }
             }
             if (isBlank(bitmap)) {

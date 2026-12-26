@@ -312,6 +312,7 @@ private val documentStartHandlers =
     java.util.Collections.synchronizedMap(java.util.WeakHashMap<WebView, MutableList<ScriptHandler>>())
 
 private fun removeDocumentStartScripts(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
     documentStartHandlers.remove(webView)?.forEach { handler ->
         try { handler.remove() } catch (t: Throwable) { }
     }
@@ -387,10 +388,14 @@ private fun installDocumentStartScripts(
         documentStartHandlers[webView] = handlers
         // Remove the previous generation only after the replacement is live, so a failed
         // update can never leave the tab without document-start protection.
-        oldHandlers.forEach { runCatching { it.remove() } }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            oldHandlers.forEach { runCatching { it.remove() } }
+        }
     } catch (t: Throwable) {
         android.util.Log.w("SkyWebView", "Document-start script installation failed for $profileId", t)
-        handlers.forEach { runCatching { it.remove() } }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            handlers.forEach { runCatching { it.remove() } }
+        }
     }
 }
 
@@ -446,6 +451,11 @@ class PersistentWebView(context: Context) : WebView(context) {
     private var lastTouchY = 0f
     private var isTouchDragging = false
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
