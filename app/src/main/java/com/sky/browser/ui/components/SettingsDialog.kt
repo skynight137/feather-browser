@@ -938,6 +938,9 @@ fun SettingsScreen(
 
             mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
 
+            // Section: UPDATES — auto-update source beta/stable.
+            updateItems()
+
             // Section: DIAGNOSTICS (freeze hunt: export, send file back)
             item(key = "diagnostics_section") {
                 GlassySettingsCard(

@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
         com.sky.browser.mcp.McpRegistry.registerViewModel(viewModel)
         com.sky.browser.mcp.McpService.sync(this)
         com.sky.browser.foreground.KeepRunForegroundService.sync(this)
+        com.sky.browser.update.UpdateManager.init(this)
+        com.sky.browser.update.UpdateManager.checkOnLaunch(this)
         enableEdgeToEdge()
         enableHighRefreshRate()
 
@@ -158,6 +160,16 @@ class MainActivity : ComponentActivity() {
         if (!mediaTabId.isNullOrBlank()) {
             intent.removeExtra(com.sky.browser.media.MediaPlaybackService.EXTRA_MEDIA_TAB_ID)
             viewModel.openMediaTab(mediaTabId)
+        }
+
+        // Tapping the update notification downloads the pending build
+        // and opens the system install prompt.
+        if (intent?.getBooleanExtra(
+                com.sky.browser.update.UpdateManager.EXTRA_UPDATE_ACTION, false
+            ) == true
+        ) {
+            intent.removeExtra(com.sky.browser.update.UpdateManager.EXTRA_UPDATE_ACTION)
+            com.sky.browser.update.UpdateManager.downloadAndInstall(this)
         }
     }
 }

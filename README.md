@@ -248,6 +248,12 @@ For Google Play, build an Android App Bundle instead:
 
 ## 📦 Install & Updates (Obtainium)
 
+**Auto-update:** Settings → Updates picks the source — **Stable**
+(official Latest release) or **Beta** (rolling `dev` prerelease).
+Sky checks daily and on launch, notifies when a newer build is
+available, and downloads + sha256-verifies it before the system
+install prompt. Nothing installs without your tap.
+
 **Release policy (L-017):** an official **Latest** release is published
 only when Xi says so — never on a schedule, never per small fix or
 feature, and never merely because time passed without work. Trials,
