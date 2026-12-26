@@ -981,7 +981,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Based on Feather Browser by aanneion (MIT)",
+                        text = "Sky Browser — our browser, built our way",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -28,9 +28,7 @@
 
 **Sky Browser** is an open-source, minimalist Android browser designed for low overhead and practical privacy controls. It offers isolated browsing profiles, a built-in ad and tracker blocker, and background web-media playback with lock-screen controls.
 
-Sky is a rebranded fork of [Feather Browser](https://github.com/aanneion/feather_browser) by aanneion (MIT), extended with Tampermonkey-style user scripts, a native `GM_cookie` API, and an MCP server.
-
-> **Migrating from the predecessor app:** Sky uses a new package name (`com.sky.browser`), so it installs as a clean, separate app — old profiles, cookies, bookmarks, and settings do **not** carry over. Export cookies/bookmarks from the old app first, then import them in Sky.
+Sky includes Tampermonkey-style user scripts, a native `GM_cookie` API, an MCP server, and Keep run Foreground live page rendering.
 
 Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Sky delivers dynamic Material You theming, instant cold starts, and buttery-smooth 120Hz scrolling.
 
@@ -414,7 +412,7 @@ Environment variables (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASS
 Output: `app/build/outputs/apk/release/app-release.apk`
 
 #### Troubleshooting
-- **"App not installed" / signature conflict:** the new APK is signed with a different key than the installed app. Uninstall the old app once, then install the new build.
+- **"App not installed" / signature conflict:** the new APK is signed with a different key than the installed app. Uninstall the conflicting install once, then install this build.
 - **Update blocked after changing `applicationId`:** Android treats it as a different app. Keep `com.sky.browser` for in-place updates.
 - **Update blocked because of a lower version:** increase `APP_VERSION_CODE` above the installed version.
 - **Lost keystore:** there is no recovery. Existing users must uninstall before installing a build signed with a new key.

@@ -14,8 +14,8 @@
 // @grant        GM_setClipboard
 // @connect      *
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-editor.user.js
-// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-editor.user.js
+// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-editor.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-editor.user.js
 // ==/UserScript==
 
 // One script for both directions, like Cookie-Editor itself. This merges

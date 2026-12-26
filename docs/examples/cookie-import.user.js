@@ -8,8 +8,8 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_notification
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-import.user.js
-// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-import.user.js
+// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-import.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-import.user.js
 // ==/UserScript==
 
 // DEPRECATED: export and import now live in one script,

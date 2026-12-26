@@ -14,8 +14,8 @@
 // @grant        GM_setClipboard
 // @connect      *
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-export.user.js
-// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/rebrand/sky/docs/examples/cookie-export.user.js
+// @updateURL    https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-export.user.js
+// @downloadURL  https://raw.githubusercontent.com/skynight137/sky-browser/main/docs/examples/cookie-export.user.js
 // ==/UserScript==
 
 // DEPRECATED: export and import now live in one script,

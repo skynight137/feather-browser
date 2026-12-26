@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [ "main", "rebrand/sky" ]
+    branches: [ "main" ]
   push:
-    branches: [ "main", "rebrand/sky" ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:

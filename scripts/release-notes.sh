@@ -57,9 +57,7 @@ fi
 
 cat <<'EOF'
 
-> **Migrating from the predecessor app:** Sky uses a new package name (`com.sky.browser`), so this is a clean install next to the old app — old data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks first, then import in Sky.
-
-Based on Feather Browser by aanneion (MIT), with user scripts, GM_cookie, and MCP server.
+Sky Browser (`com.sky.browser`) — user scripts, GM_cookie, MCP server, Keep run Foreground.
 
 Updates: add this repo in Obtainium (GitHub source, APK filter Sky-Browser-v.*\.apk) — see README. Asset naming is stable: Sky-Browser-<tag>.apk + .sha256.
 EOF
