@@ -1457,6 +1457,9 @@ fun WebViewContainer(
                         isFocusableInTouchMode = true
                         onScrollChangedListener = { deltaY, scrollY ->
                             viewModel.onWebScroll(deltaY, scrollY)
+                            // Keep run Foreground preview must follow
+                            // scroll (throttled inside poke, no-op OFF).
+                            com.sky.browser.foreground.KeepRunForegroundService.poke(ctx)
                         }
                         addJavascriptInterface(
                             SkyMediaBridge(
