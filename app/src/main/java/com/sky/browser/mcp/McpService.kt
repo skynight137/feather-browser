@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.sky.browser.MainActivity
@@ -21,6 +22,22 @@ import com.sky.browser.R
  * with a Stop action while the server is up. Server OFF = no listener.
  */
 class McpService : Service() {
+
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sky:mcp-background").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +59,8 @@ class McpService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        McpRegistry.setMcpKeepAlive(true)
+        acquireWakeLock()
         if (!McpServer.start()) {
             android.widget.Toast.makeText(
                 this,
@@ -49,6 +68,8 @@ class McpService : Service() {
                 android.widget.Toast.LENGTH_LONG
             ).show()
             McpSettings.setEnabled(false)
+            McpRegistry.setMcpKeepAlive(false)
+            releaseWakeLock()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -56,12 +77,22 @@ class McpService : Service() {
         return START_STICKY
     }
 
+    /** Android 15 dataSync FGS time cap: stop honestly, toggle off. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        McpSettings.setEnabled(false)
+        stopServerAndSelf()
+    }
+
     override fun onDestroy() {
+        McpRegistry.setMcpKeepAlive(false)
+        releaseWakeLock()
         McpServer.stop()
         super.onDestroy()
     }
 
     private fun stopServerAndSelf() {
+        McpRegistry.setMcpKeepAlive(false)
+        releaseWakeLock()
         McpServer.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -93,7 +124,7 @@ class McpService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Sky MCP server running")
-            .setContentText("Listening on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser")
+            .setContentText("Background control on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser")
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
