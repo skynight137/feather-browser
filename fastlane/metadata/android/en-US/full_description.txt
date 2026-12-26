@@ -1,4 +1,4 @@
-Sky Browser is an ultra-lightweight (~2 MB) Android browser built with Kotlin and Jetpack Compose Material 3, based on Feather Browser by aanneion (MIT).
+Sky Browser is an ultra-lightweight (~2 MB) Android browser built with Kotlin and Jetpack Compose Material 3.
 
 * Isolated browsing profiles — separate tabs, bookmarks, history, downloads, cookies, and site storage per profile (WebKit Profile isolation on WebView 122+), each with its own user-agent/fingerprint preset, ad-blocking, third-party-cookie, background-play, proxy, and WebRTC settings.
 * Built-in ad & tracker blocker, URL tracking-parameter sanitizer, Global Privacy Control, and cookie-banner auto-decline.

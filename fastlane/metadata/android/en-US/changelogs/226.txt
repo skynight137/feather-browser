@@ -1,1 +1,1 @@
-First Sky release: rebrand to Sky (com.sky.browser), user scripts + GM_cookie, MCP server, diagnostics export. Clean install — export cookies/bookmarks from the predecessor app first.
+Sky Browser (com.sky.browser): user scripts + GM_cookie, MCP server, diagnostics export.
