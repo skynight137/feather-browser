@@ -187,19 +187,18 @@ jobs:
           
           echo "Publishing release for ${TAG}..."
           
+          # Changelog since previous tag (grouped feat/fix/deps/other)
+          # plus migration/Obtainium footer. See scripts/release-notes.sh.
+          bash scripts/release-notes.sh "${TAG}" "${{ github.sha }}" > release-notes.md
+          cat release-notes.md
+
           # Delete existing release & tag on GitHub if re-running or updating
           gh release delete "${TAG}" --yes --cleanup-tag 2>/dev/null || true
-          
+
           # Create release and upload all assets with GitHub CLI
           gh release create "${TAG}" release-assets/* \
             --title "Sky Browser ${TAG}" \
-            --notes "Sky Browser ${TAG} (package com.sky.browser).
-
-          > **Migrating from the predecessor app:** Sky uses a new package name (\`com.sky.browser\`), so this is a clean install next to the old app — old data (profiles, cookies, bookmarks, settings) does not carry over. Export cookies/bookmarks first, then import in Sky.
-
-          Based on Feather Browser by aanneion (MIT), with user scripts, GM_cookie, and MCP server.
-
-          Updates: add this repo in Obtainium (GitHub source, APK filter Sky-Browser-v.*\\.apk) — see README. Asset naming is stable: Sky-Browser-<tag>.apk + .sha256." \
+            --notes-file release-notes.md \
             --latest \
             --target "${{ github.sha }}"
 
