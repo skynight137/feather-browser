@@ -190,7 +190,7 @@ jobs:
           echo "Publishing release for ${TAG}..."
           
           # Changelog since previous tag (grouped feat/fix/deps/other)
-          # plus migration/Obtainium footer. See scripts/release-notes.sh.
+          # changelog only, no static footer. See scripts/release-notes.sh.
           bash scripts/release-notes.sh "${TAG}" "${{ github.sha }}" > release-notes.md
           cat release-notes.md
 
