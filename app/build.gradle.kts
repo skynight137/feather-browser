@@ -79,8 +79,12 @@ android {
   namespace = "com.sky.browser"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
-  val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 110
-  val envVersionName = System.getenv("APP_VERSION_NAME") ?: "1.0.110"
+  // Env (CI) or -P system property (F-Droid recipe gradleprops, which
+  // cannot set env): deterministic version for fdroid builds.
+  val envVersionCode = (System.getenv("APP_VERSION_CODE")
+    ?: System.getProperty("APP_VERSION_CODE"))?.toIntOrNull() ?: 110
+  val envVersionName = System.getenv("APP_VERSION_NAME")
+    ?: System.getProperty("APP_VERSION_NAME") ?: "1.0.110"
 
   defaultConfig {
     applicationId = "com.sky.browser"
@@ -90,6 +94,7 @@ android {
     versionName = envVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    buildConfigField("boolean", "FDROID", "false")
   }
 
   signingConfigs {
@@ -118,6 +123,17 @@ android {
       } else {
         null
       }
+    }
+    // F-Droid variant: release optimizations, deliberately UNSIGNED.
+    // F-Droid builds from source and signs with its own key; the
+    // fail-closed release-signing gate above intentionally does not
+    // list assembleFdroid. Self-update is compiled out (BuildConfig
+    // .FDROID + src/fdroid manifest removes install/boot permissions):
+    // updates come from F-Droid, never a side channel.
+    create("fdroid") {
+      initWith(getByName("release"))
+      signingConfig = null
+      buildConfigField("boolean", "FDROID", "true")
     }
     debug {
       // Uses Android Gradle Plugin's built-in debug signing config, which

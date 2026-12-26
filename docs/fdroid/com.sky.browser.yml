@@ -1,0 +1,35 @@
+# fdroiddata recipe draft for Sky Browser.
+# Copy to metadata/com.sky.browser.yml in a fdroiddata fork/MR.
+# IMPORTANT: the first buildable tag is the first official vX.Y.Z tag
+# AFTER the fdroid build type landed (v1.1.39 predates it and has no
+# assembleFdroid task). Bump versionName/versionCode/commit together;
+# versionCode is a plain sequential integer for F-Droid (the GitHub
+# epoch versionCode is a different channel and must not be reused here).
+Categories:
+  - Internet
+License: MIT
+AuthorName: Xi Bee
+WebSite: https://github.com/skynight137/sky-browser
+SourceCode: https://github.com/skynight137/sky-browser
+IssueTracker: https://github.com/skynight137/sky-browser/issues
+Changelog: https://github.com/skynight137/sky-browser/releases
+
+RepoType: git
+Repo: https://github.com/skynight137/sky-browser.git
+
+Builds:
+  - versionName: 1.1.39
+    versionCode: 239
+    commit: v1.1.39
+    subdir: app
+    gradle:
+      - fdroid
+    gradleprops:
+      - APP_VERSION_CODE=$$VERCODE$$
+      - APP_VERSION_NAME=$$VERSION$$
+    output: build/outputs/apk/fdroid/app-fdroid-unsigned.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.1.39
+CurrentVersionCode: 239

@@ -53,6 +53,14 @@ fun LazyListScope.updateItems() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
+            if (BuildConfig.FDROID) {
+                Text(
+                    text = "Updates are delivered by F-Droid in this build.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@GlassySettingsCard
+            }
             Text(
                 text = "Update source",
                 fontSize = 14.sp,

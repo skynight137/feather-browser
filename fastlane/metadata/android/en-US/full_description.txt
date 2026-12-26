@@ -7,4 +7,4 @@ Sky Browser is an ultra-lightweight (~2 MB) Android browser built with Kotlin an
 * Background media playback with lock-screen MediaSession controls, desktop site mode, reader mode with TTS, offline .mht archiving, QR code, save-as-PDF, and multi-engine search with !bang shortcuts.
 * Zero telemetry: no analytics, no tracking, everything stays on device.
 
-Sky uses package com.sky.browser and is distributed via GitHub Releases (Obtainium-ready). F-Droid metadata lives in fastlane/ in this repo; see docs/FDROID.md for build/submission notes.
+Sky uses package com.sky.browser. The F-Droid build updates through F-Droid only (no self-update); GitHub builds are Obtainium-ready with beta/stable update sources.
