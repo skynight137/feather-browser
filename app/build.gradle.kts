@@ -77,7 +77,7 @@ if (requestedReleaseBuild) {
 
 android {
   namespace = "com.sky.browser"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 37
 
   val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 110
   val envVersionName = System.getenv("APP_VERSION_NAME") ?: "1.0.110"
