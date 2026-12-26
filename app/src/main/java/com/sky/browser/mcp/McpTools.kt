@@ -32,6 +32,7 @@ object McpTools {
     private const val MAIN_TIMEOUT_MS = 10_000L
     private const val JS_TIMEOUT_MS = 15_000L
     private const val WEBVIEW_WAIT_MS = 6_000L
+    private const val NAVIGATE_WAIT_MS = 15_000L
     private const val MAX_TEXT_CHARS = 200_000
     private const val MAX_HTML_CHARS = 500_000
     private const val MAX_SCREENSHOT_BYTES = 1_500_000
@@ -445,9 +446,36 @@ object McpTools {
                 wv.loadUrl(parsed)
             }
         }
+        // Honest loaded: poll until the new document commits (readyState
+        // leaves the previous page). Returning loaded=true on WebView
+        // existence alone raced DOM tools against the previous/partial
+        // document on Redmi background (query_selector h1 count 0,
+        // wait_for timeout on a page get_page_text could already read).
+        var readyState = ""
+        var committed = false
+        if (wv != null && parsed.isNotBlank()) {
+            val deadline = System.currentTimeMillis() + NAVIGATE_WAIT_MS
+            while (System.currentTimeMillis() < deadline) {
+                val state = runCatching {
+                    jsJson(tabId, "(function(){return {readyState:document.readyState,url:location.href};})()")
+                }.getOrNull()
+                if (state != null) {
+                    readyState = state.optString("readyState")
+                    val here = state.optString("url")
+                    val targetHost = runCatching { java.net.URI(parsed).host }.getOrNull()
+                    val hereHost = runCatching { java.net.URI(here).host }.getOrNull()
+                    if (here.isNotBlank() && here != "about:blank" &&
+                        (targetHost == null || hereHost == targetHost) &&
+                        (readyState == "interactive" || readyState == "complete")
+                    ) { committed = true; break }
+                }
+                Thread.sleep(250)
+            }
+        }
         return jsonResult(
             JSONObject().put("tabId", tabId).put("url", parsed.ifBlank { url })
-                .put("loaded", wv != null)
+                .put("loaded", committed)
+                .put("readyState", readyState)
                 .put("browserForeground", McpRegistry.activityResumed)
         )
     }
@@ -463,7 +491,9 @@ object McpTools {
     private fun pageText(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val cap = args.optInt("maxChars", MAX_TEXT_CHARS).coerceIn(1_000, MAX_TEXT_CHARS)
-        val raw = runJs(tabId, "(document.body ? document.body.innerText : '').slice(0, $cap)")
+        // innerText is layout-dependent and drops content when the
+        // WebView is backgrounded/not laid out; textContent is not.
+        val raw = runJs(tabId, "((document.body ? (document.body.innerText || document.body.textContent || '') : '')).slice(0, $cap)")
         val text = runCatching { JSONObject("{\"v\":$raw}").optString("v") }.getOrDefault(raw)
         return textResult(text)
     }
@@ -967,7 +997,8 @@ object McpTools {
             checks += "!!document.querySelector(${JSONObject.quote(selector)})"
         }
         if (text.isNotBlank()) {
-            checks += "((document.body?document.body.innerText:'').indexOf(${JSONObject.quote(text)})>=0)"
+            checks += "(((document.body?(document.body.innerText||''):'').indexOf(${JSONObject.quote(text)})>=0)" +
+                "||((document.body?(document.body.textContent||''):'').indexOf(${JSONObject.quote(text)})>=0))"
         }
         val script = "(function(){return {found:${checks.joinToString("&&")},url:location.href};})()"
         val started = System.currentTimeMillis()
@@ -988,21 +1019,33 @@ object McpTools {
         val tabId = resolveTabId(args)
         val selector = args.optString("selector").ifBlank { throw McpToolException("selector is required") }
         val limit = args.optInt("limit", 20).coerceIn(1, 50)
-        val result = jsJson(tabId, """
+        val script = """
             (function(){var els=document.querySelectorAll(${JSONObject.quote(selector)});
             var out=[];
             for(var i=0;i<els.length&&i<$limit;i++){var el=els[i];var r=el.getBoundingClientRect();
               out.push({tag:el.tagName.toLowerCase(),id:el.id||null,
                 className:(el.className&&el.className.baseVal!==undefined?el.className.baseVal:String(el.className||'')).slice(0,100),
-                text:(el.innerText||'').trim().slice(0,200),
+                text:(el.innerText||el.textContent||'').trim().slice(0,200),
                 href:el.href||null,
                 value:(el.value!==undefined&&el.type!=='password')?String(el.value).slice(0,200):null,
                 type:el.type||null,
                 rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
                 visible:r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'});}
-            return {count:els.length,elements:out};})()
-        """.trimIndent())
-        return jsonResult(result)
+            return {count:els.length,elements:out,url:location.href,readyState:document.readyState};})()
+        """.trimIndent()
+        val result = jsJson(tabId, script)
+        // Background loads can commit late; a zero count while the
+        // document is still loading is not an answer yet.
+        var current = result
+        val deadline = System.currentTimeMillis() + 5_000
+        while (current.optInt("count") == 0 &&
+            current.optString("readyState") != "complete" &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(250)
+            current = jsJson(tabId, script)
+        }
+        return jsonResult(current)
     }
 
     private fun findInPage(args: JSONObject): JSONObject {
@@ -1010,7 +1053,7 @@ object McpTools {
         val query = args.optString("query").ifBlank { throw McpToolException("query is required") }
         val result = jsJson(tabId, """
             (function(){var q=${JSONObject.quote(query)};
-            var text=document.body?document.body.innerText:'';
+            var text=document.body?(document.body.innerText||document.body.textContent||''):'';
             var lower=text.toLowerCase(),needle=q.toLowerCase(),count=0,contexts=[],idx=0;
             while(true){idx=lower.indexOf(needle,idx);if(idx<0)break;count++;
               if(contexts.length<5)contexts.push(text.slice(Math.max(0,idx-60),idx+q.length+60).replace(/\s+/g,' '));
