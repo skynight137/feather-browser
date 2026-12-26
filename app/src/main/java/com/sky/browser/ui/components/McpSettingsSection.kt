@@ -77,6 +77,17 @@ class McpSettingsHolder internal constructor(
     var endpoint by mutableStateOf("http://<device-ip>:${McpSettings.PORT}${McpSettings.PATH}")
     var requestNotificationPermission: () -> Unit = {}
 
+    /** Single toggle path shared by Quick Toggles and the MCP section. */
+    fun setMcpEnabled(enabled: Boolean) {
+        McpSettings.setEnabled(enabled)
+        if (enabled) {
+            requestNotificationPermission()
+            McpService.start(context)
+        } else {
+            McpService.stop(context)
+        }
+    }
+
     fun copy(label: String, value: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
@@ -158,8 +169,8 @@ private fun McpIntroCard(holder: McpSettingsHolder) {
     val state = holder.state.value
     McpCard("MCP SERVER") {
         Text(
-            "Let an MCP client (Claude Code, etc.) drive this browser over your LAN/Tailscale. " +
-                "Off by default; while on, a persistent notification shows and every request needs the pairing token.",
+            "Let an MCP client drive this browser over LAN/Tailscale. " +
+                "Off by default; every request needs the pairing token.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
@@ -175,15 +186,7 @@ private fun McpIntroCard(holder: McpSettingsHolder) {
             subtitle = if (state.running) "Running at ${holder.endpoint}"
             else "Stopped — no listener. Port ${McpSettings.PORT}${McpSettings.PATH}",
             checked = state.enabled,
-            onChange = { enabled ->
-                McpSettings.setEnabled(enabled)
-                if (enabled) {
-                    holder.requestNotificationPermission()
-                    McpService.start(holder.context)
-                } else {
-                    McpService.stop(holder.context)
-                }
-            }
+            onChange = { holder.setMcpEnabled(it) }
         )
     }
 }

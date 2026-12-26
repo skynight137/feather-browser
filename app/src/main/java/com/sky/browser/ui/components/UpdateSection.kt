@@ -103,9 +103,8 @@ fun LazyListScope.updateItems() {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Check daily and on launch, notify when a newer " +
-                            "${source.label.lowercase()} build is available. " +
-                            "Nothing installs without your tap.",
+                        text = "Daily + on-launch check for a newer " +
+                            "${source.label.lowercase()} build; nothing installs without your tap.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
