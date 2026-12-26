@@ -64,13 +64,12 @@ class BrowserApplication : Application() {
 
         // Finish profile deletions that WebKit had to defer because a WebView was still
         // alive at the time, and drop any private-session cookies from the last run.
-        // Both must happen before the first WebView opens a profile.
-        try {
-            WebViewProfileManager.processPendingDeletions(this)
-            WebViewProfileManager.clearProfileData(this, WebViewProfileManager.PRIVATE_PROFILE_ID)
-        } catch (t: Throwable) {
-            android.util.Log.w("BrowserApp", "Profile cleanup failed", t)
-        }
+        // Deferred off the launch critical path: touching the WebView profile store
+        // here initialises the WebView provider in onCreate and blocked the main
+        // thread ~1.1s on a ConnectivityManager Binder transact. The cleanup runs
+        // shortly after the first frame, or synchronously before the first use of
+        // an affected profile, whichever comes first (see WebViewProfileManager).
+        WebViewProfileManager.scheduleStartupCleanup(this)
     }
 
     private fun configureGraphicsEnvironment() {

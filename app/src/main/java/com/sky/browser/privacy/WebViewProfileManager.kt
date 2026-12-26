@@ -1,6 +1,9 @@
 package com.sky.browser.privacy
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -9,6 +12,8 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.core.content.edit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Thin, feature-gated wrapper around WebKit's multi-profile APIs.
@@ -28,6 +33,156 @@ object WebViewProfileManager {
     private const val PREFS_NAME = "sky_webview_profiles"
     private const val KEY_PENDING_DELETIONS = "pending_profile_deletions"
     private const val NAME_PREFIX = "sky_"
+
+    // Delay after the first frame before the deferred startup cleanup runs, so it
+    // neither blocks launch nor competes with the first page load's opening burst.
+    private const val STARTUP_CLEANUP_DELAY_MS = 1_000L
+
+    // Upper bound an off-main-thread caller waits for the cleanup to run on the
+    // main thread. Only reached if the main thread is wedged; proceeding after
+    // the timeout beats hanging the caller forever.
+    private const val STARTUP_CLEANUP_WAIT_MS = 10_000L
+
+    /**
+     * Deferred startup cleanup (pending profile deletions + private-session
+     * clear). Running it synchronously in Application.onCreate forced
+     * [ProfileStore.getInstance] — which is @UiThread-only, so it cannot move to
+     * a background thread — to initialise the WebView provider on the launch
+     * critical path, where it blocked ~1.1s on a ConnectivityManager Binder
+     * transact (getActiveNetworkInfo). Instead onCreate only schedules it: it
+     * runs on the main thread shortly after the first frame, and
+     * [ensureStartupCleanupBeforeUse] runs it synchronously before the first
+     * use of a profile it affects (private session, or one pending deletion),
+     * so ordering guarantees are unchanged. A launch that only opens the
+     * default profile pays nothing on the critical path.
+     *
+     * State machine, all transitions under [startupCleanupLock]:
+     * IDLE -> PENDING (schedule) -> RUNNING (main thread executing) -> DONE.
+     * A main-thread call while RUNNING is the cleanup re-entering itself (the
+     * cache-clear dummy WebView goes through [applyToWebView]) and returns
+     * immediately. Off-main callers wait on [startupCleanupDone].
+     */
+    private enum class StartupCleanupState { IDLE, PENDING, RUNNING, DONE }
+
+    private val startupCleanupLock = Any()
+    @Volatile private var startupCleanupState = StartupCleanupState.IDLE
+    private var startupCleanupContext: Context? = null
+    private var startupCleanupDone: CountDownLatch? = null
+
+    /** True while a scheduled startup cleanup has not finished. For tests/diagnostics. */
+    internal val isStartupCleanupPending: Boolean
+        get() = startupCleanupState == StartupCleanupState.PENDING ||
+            startupCleanupState == StartupCleanupState.RUNNING
+
+    /**
+     * Schedules the startup cleanup without touching the profile store. Call
+     * once from Application.onCreate. Safe to call from any thread; repeat
+     * calls while one is already pending/running are ignored.
+     */
+    fun scheduleStartupCleanup(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(startupCleanupLock) {
+            if (startupCleanupState == StartupCleanupState.PENDING ||
+                startupCleanupState == StartupCleanupState.RUNNING
+            ) return
+            startupCleanupState = StartupCleanupState.PENDING
+            startupCleanupContext = appContext
+            startupCleanupDone = CountDownLatch(1)
+        }
+        val runDeferred = Runnable {
+            Handler(Looper.getMainLooper()).postDelayed(
+                { ensureStartupCleanup() },
+                STARTUP_CLEANUP_DELAY_MS
+            )
+        }
+        try {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                // After the first frame is drawn, not during launch. If no frame
+                // ever runs (background start), the before-use gate still covers
+                // correctness and this fires when the UI first appears.
+                Choreographer.getInstance().postFrameCallback { runDeferred.run() }
+            } else {
+                runDeferred.run()
+            }
+        } catch (t: Throwable) {
+            runDeferred.run()
+        }
+    }
+
+    /**
+     * Runs the scheduled startup cleanup now if it has not run yet. Must be
+     * called before a profile the cleanup affects is opened or read; the
+     * cleanup itself executes on the main thread (ProfileStore is
+     * @UiThread-only), so off-main callers post it there and wait.
+     */
+    fun ensureStartupCleanup() {
+        if (startupCleanupState == StartupCleanupState.IDLE ||
+            startupCleanupState == StartupCleanupState.DONE
+        ) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val latch = synchronized(startupCleanupLock) { startupCleanupDone }
+            Handler(Looper.getMainLooper()).post { ensureStartupCleanup() }
+            try {
+                if (latch?.await(STARTUP_CLEANUP_WAIT_MS, TimeUnit.MILLISECONDS) == false) {
+                    android.util.Log.w(
+                        "SkyProfiles",
+                        "Startup profile cleanup did not finish within " +
+                            "${STARTUP_CLEANUP_WAIT_MS}ms; proceeding"
+                    )
+                }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            return
+        }
+        val context = synchronized(startupCleanupLock) {
+            if (startupCleanupState != StartupCleanupState.PENDING) {
+                // RUNNING: re-entrant call from the cleanup itself (dummy
+                // WebView). DONE/IDLE: nothing to do.
+                return
+            }
+            startupCleanupState = StartupCleanupState.RUNNING
+            startupCleanupContext
+        }
+        try {
+            if (context != null) {
+                // Finish profile deletions that WebKit had to defer because a
+                // WebView was still alive at the time, and drop any
+                // private-session cookies from the last run.
+                processPendingDeletions(context)
+                clearProfileData(context, PRIVATE_PROFILE_ID)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("SkyProfiles", "Startup profile cleanup failed", t)
+        } finally {
+            val latch = synchronized(startupCleanupLock) {
+                startupCleanupState = StartupCleanupState.DONE
+                startupCleanupContext = null
+                startupCleanupDone
+            }
+            latch?.countDown()
+        }
+    }
+
+    /**
+     * Lazy gate for first profile use: only profiles the startup cleanup
+     * affects (the private session, whose last-run data must be gone before
+     * reuse, and profiles pending deletion, which must be deleted before they
+     * could be reopened) wait for it. Other profiles — including the default
+     * profile every normal launch opens — never pay for it on the critical
+     * path; the deferred run still completes it shortly after launch.
+     */
+    private fun ensureStartupCleanupBeforeUse(context: Context?, profileId: String) {
+        if (!isStartupCleanupPending) return
+        if (isPrivateProfile(profileId)) {
+            ensureStartupCleanup()
+            return
+        }
+        val ctx = context ?: synchronized(startupCleanupLock) { startupCleanupContext }
+        if (ctx != null && profileNameFor(profileId) in pendingDeletions(ctx)) {
+            ensureStartupCleanup()
+        }
+    }
 
     fun isSupported(): Boolean = try {
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
@@ -52,6 +207,9 @@ object WebViewProfileManager {
      * JavaScript evaluation; WebKit rejects profile changes after that point.
      */
     fun applyToWebView(webView: WebView, profileId: String) {
+        // Before the profile is opened: last-run private data cleared and any
+        // pending deletion of this profile finished (see scheduleStartupCleanup).
+        ensureStartupCleanupBeforeUse(webView.context, profileId)
         if (!isSupported() || isDefaultProfile(profileId)) return
         try {
             WebViewCompat.setProfile(webView, profileNameFor(profileId))
@@ -247,7 +405,12 @@ object WebViewProfileManager {
         addPendingDeletion(context, name)
     }
 
-    /** Call once from Application.onCreate, before any WebView is constructed. */
+    /**
+     * Finishes deferred deletions. Run by the deferred startup cleanup (see
+     * [scheduleStartupCleanup]), gated before any affected profile is opened —
+     * never synchronously from Application.onCreate, where touching the
+     * profile store stalls launch.
+     */
     fun processPendingDeletions(context: Context) {
         if (!isSupported()) return
         val pending = pendingDeletions(context)
@@ -273,6 +436,9 @@ object WebViewProfileManager {
 
     /** CookieManager bound to [profileId]'s isolated storage (default profile = process-wide). */
     fun cookieManagerFor(profileId: String): CookieManager {
+        // Reading/writing a jar the startup cleanup affects must not race it:
+        // e.g. last-run private cookies must be gone before they can be read.
+        ensureStartupCleanupBeforeUse(null, profileId)
         if (isDefaultProfile(profileId) || !isSupported()) {
             return CookieManager.getInstance()
         }
