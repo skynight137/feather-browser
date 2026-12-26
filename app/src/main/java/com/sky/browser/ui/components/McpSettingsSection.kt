@@ -77,7 +77,7 @@ class McpSettingsHolder internal constructor(
     var endpoint by mutableStateOf("http://<device-ip>:${McpSettings.PORT}${McpSettings.PATH}")
     var requestNotificationPermission: () -> Unit = {}
 
-    /** Single toggle path shared by Quick Toggles and the MCP section. */
+    /** Single toggle path for the MCP section. */
     fun setMcpEnabled(enabled: Boolean) {
         McpSettings.setEnabled(enabled)
         if (enabled) {

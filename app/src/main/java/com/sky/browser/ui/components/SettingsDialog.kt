@@ -105,9 +105,6 @@ fun SettingsScreen(
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     val searching = settingsQuery.isNotBlank()
     fun matches(keywords: String) = settingsQueryMatches(settingsQuery, keywords)
-    val showQuick = matches(
-        "quick toggles ad tracker blocker background play mcp server keep run foreground experimental"
-    )
     val showSearch = matches("search engine default google duckduckgo bing brave")
     val showAppearance = matches(
         "appearance theme mode light dark amoled material you dynamic colors toolbar position text zoom"
@@ -137,7 +134,7 @@ fun SettingsScreen(
     // Searching forces the advanced group open: a match must never stay
     // hidden behind the collapsed header.
     val showAdvancedChildren = advancedExpanded || searching
-    val anySettingsVisible = showQuick || showBrowserCategory || showPrivacyCategory ||
+    val anySettingsVisible = showBrowserCategory || showPrivacyCategory ||
         showSystemCategory || showAdvancedHeader
 
     // Freeze diagnostics: frame timing while Settings is on screen.
@@ -247,89 +244,11 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Clean look (Xi, 2026-12-26): quick toggles on top, then
-
-            // grouped categories; Advanced & Experimental collapsed by
+            // Clean look (Xi, 2026-12-26): grouped categories; Advanced & Experimental collapsed by
 
             // default. Search filters sections by keyword and forces
 
             // the advanced group open so matches are never hidden.
-
-            if (showQuick) {
-                item(key = "quick_toggles") {
-                    val keepFgContext = LocalContext.current
-                    remember { com.sky.browser.foreground.KeepRunForegroundSettings.init(keepFgContext) }
-                    val keepFgEnabled by com.sky.browser.foreground.KeepRunForegroundSettings.enabled.collectAsState()
-                    val mcpState = mcpHolder.state.value
-                    GlassySettingsCard(
-                        title = "QUICK TOGGLES",
-                        icon = Icons.Default.Tune
-                    ) {
-                        QuickToggleRow(
-                            title = "Ad & Tracker Blocker",
-                            subtitle = "Blocks ads, tracking beacons & telemetry",
-                            checked = isAdBlockEnabled,
-                            onChange = onToggleAdBlock
-                        )
-                        QuickToggleDivider()
-                        QuickToggleRow(
-                            title = "Background Play",
-                            subtitle = "Keep media playing when switching tabs or minimizing",
-                            checked = enableBackgroundPlay,
-                            onChange = onToggleBackgroundPlay
-                        )
-                        QuickToggleDivider()
-                        QuickToggleRow(
-                            title = "MCP server",
-                            subtitle = if (mcpState.running) "Running at ${mcpHolder.endpoint}"
-                            else "Stopped — details in Advanced & Experimental",
-                            checked = mcpState.enabled,
-                            onChange = { mcpHolder.setMcpEnabled(it) }
-                        )
-                        QuickToggleDivider()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Keep run Foreground",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.tertiaryContainer
-                                    ) {
-                                        Text(
-                                            text = "Experimental",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Background page preview in a notification",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = keepFgEnabled,
-                                onCheckedChange = {
-                                    com.sky.browser.foreground.KeepRunForegroundSettings.setEnabled(it)
-                                    com.sky.browser.foreground.KeepRunForegroundService.sync(keepFgContext)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
 
             if (showBrowserCategory) {
                 item(key = "cat_browser") { SettingsCategoryHeader("BROWSER") }
@@ -1419,42 +1338,6 @@ internal fun SettingsCategoryHeader(title: String) {
         letterSpacing = 1.2.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp)
-    )
-}
-
-@Composable
-private fun QuickToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun QuickToggleDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = 10.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
     )
 }
 
