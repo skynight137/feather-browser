@@ -1673,7 +1673,11 @@ fun WebViewContainer(
                                         com.sky.browser.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
                                     }
 
-                                val blocked = ContentBlocker.shouldBlock(
+                                val domainBlocked = !isPrivate &&
+                                    com.sky.browser.privacy.BlockedDomains.isBlocked(
+                                        currentEffectiveProfileId, uri.host
+                                    )
+                                val blocked = domainBlocked || ContentBlocker.shouldBlock(
                                         uri,
                                         currentAdBlockEnabled,
                                         isWhitelisted,

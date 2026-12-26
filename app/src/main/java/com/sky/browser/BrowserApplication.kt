@@ -28,6 +28,7 @@ class BrowserApplication : Application() {
         // foreground-service notification posted against a channel created in the same
         // instant can be dropped; pre-creating removes that race.
         UserScriptManager.init(this)
+        com.sky.browser.privacy.BlockedDomains.init(this)
         com.sky.browser.diagnostics.Diagnostics.startWatchdog(this)
 
         try {

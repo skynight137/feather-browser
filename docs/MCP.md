@@ -41,16 +41,26 @@ and token.
 
 ## Tools
 
-32 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+52 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
 `wait_for`, `query_selector`, `find_in_page`, `download`, `list_downloads`,
 `upload_file`, `list_history`, `delete_history`, `list_bookmarks`,
-`add_bookmark`, `delete_bookmark`, `network_log`, `console_log`.
+`add_bookmark`, `delete_bookmark`, `network_log`, `console_log`,
+`press_key`, `hover`, `drag`, `select_option`, `set_checked`,
+`get_attribute`, `set_attribute`, `get_storage`, `set_storage`,
+`remove_storage`, `clear_storage`, `pdf_print`, `reader_mode`, `translate`,
+`block_domain`, `unblock_domain`, `list_blocked_domains`, `set_proxy`,
+`set_user_agent`, `clear_data`.
 
-Interaction tools (`click`, `type_text`, `upload_file`) can mutate/submit
-pages, so they share the `evaluate_js` opt-in. History/bookmark/download
+Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
+`hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
+`translate`, `set_proxy`, `set_user_agent`, `clear_data`) can mutate
+pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
+the cookies opt-in (session data). `block_domain` refuses every request to
+the domain/subdomains for the current profile. `translate` sends the page
+URL to Google Translate. `set_proxy` never echoes credentials back. History/bookmark/download
 tools are current-profile only (scope + lock gated, private mode excluded).
 `network_log`/`console_log` are in-memory per tab, recorded only while MCP
 is enabled, never for private tabs; network URLs have query strings stripped.

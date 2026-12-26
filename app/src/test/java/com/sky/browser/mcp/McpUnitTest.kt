@@ -25,7 +25,12 @@ class McpUnitTest {
                 "query_selector", "find_in_page", "download", "list_downloads",
                 "upload_file", "list_history", "delete_history",
                 "list_bookmarks", "add_bookmark", "delete_bookmark",
-                "network_log", "console_log"
+                "network_log", "console_log",
+                "press_key", "hover", "drag", "select_option", "set_checked",
+                "get_attribute", "set_attribute", "get_storage", "set_storage",
+                "remove_storage", "clear_storage", "pdf_print", "reader_mode",
+                "translate", "block_domain", "unblock_domain",
+                "list_blocked_domains", "set_proxy", "set_user_agent", "clear_data"
             ),
             names
         )
