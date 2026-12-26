@@ -60,8 +60,10 @@ class KeepRunForegroundService : Service() {
 
     /** Returns delay until next tick. */
     private fun renderActiveTab(): Long {
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm != null && !pm.isInteractive) return SCREEN_OFF_INTERVAL_MS
+        // Optimization must never pause the render chain while ON
+        // (Xi diagnosis): notification preview and MCP screenshot are
+        // the same chain — when rendering pauses, both go blank.
+        // No screen-off pause, no signature dedup skip.
         val vm = McpRegistry.viewModel() ?: return IDLE_INTERVAL_MS
         val tabId = vm.activeTabId.value
         if (tabId.isBlank()) return IDLE_INTERVAL_MS
@@ -76,9 +78,6 @@ class KeepRunForegroundService : Service() {
         // safe and strictly better than rendering nothing.
         val signature = "$tabId|${webView.url}|${webView.title}|${webView.scrollY}"
         val now = System.currentTimeMillis()
-        if (signature == lastSignature && now - lastRenderAtMs < HEARTBEAT_MS) {
-            return IDLE_INTERVAL_MS
-        }
         // Until the first good frame for this signature lands, retry
         // fast: a backgrounded hardware WebView may need several
         // invalidate/draw cycles before Chromium replays its display
@@ -241,11 +240,9 @@ class KeepRunForegroundService : Service() {
         private const val NOTIFICATION_ID = 8766
         const val ACTION_STOP = "com.sky.browser.foreground.STOP"
         const val ACTION_RENDER = "com.sky.browser.foreground.RENDER"
-        private const val MIN_INTERVAL_MS = 5_000L
+        private const val MIN_INTERVAL_MS = 3_000L
         private const val IDLE_INTERVAL_MS = 5_000L
         private const val RETRY_INTERVAL_MS = 2_000L
-        private const val SCREEN_OFF_INTERVAL_MS = 15_000L
-        private const val HEARTBEAT_MS = 15_000L
         private const val NOTIFICATION_MAX_WIDTH = 480
 
         fun start(context: Context) {
