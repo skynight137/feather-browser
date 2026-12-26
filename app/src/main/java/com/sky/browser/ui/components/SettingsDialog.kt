@@ -106,7 +106,7 @@ fun SettingsScreen(
     val searching = settingsQuery.isNotBlank()
     fun matches(keywords: String) = settingsQueryMatches(settingsQuery, keywords)
     val showQuick = matches(
-        "quick toggles ad tracker blocker background play mcp server keep run foreground experimental"
+        "quick toggles ad tracker blocker background play"
     )
     val showSearch = matches("search engine default google duckduckgo bing brave")
     val showAppearance = matches(
@@ -257,10 +257,6 @@ fun SettingsScreen(
 
             if (showQuick) {
                 item(key = "quick_toggles") {
-                    val keepFgContext = LocalContext.current
-                    remember { com.sky.browser.foreground.KeepRunForegroundSettings.init(keepFgContext) }
-                    val keepFgEnabled by com.sky.browser.foreground.KeepRunForegroundSettings.enabled.collectAsState()
-                    val mcpState = mcpHolder.state.value
                     GlassySettingsCard(
                         title = "QUICK TOGGLES",
                         icon = Icons.Default.Tune
@@ -278,55 +274,6 @@ fun SettingsScreen(
                             checked = enableBackgroundPlay,
                             onChange = onToggleBackgroundPlay
                         )
-                        QuickToggleDivider()
-                        QuickToggleRow(
-                            title = "MCP server",
-                            subtitle = if (mcpState.running) "Running at ${mcpHolder.endpoint}"
-                            else "Stopped — details in Advanced & Experimental",
-                            checked = mcpState.enabled,
-                            onChange = { mcpHolder.setMcpEnabled(it) }
-                        )
-                        QuickToggleDivider()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Keep run Foreground",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.tertiaryContainer
-                                    ) {
-                                        Text(
-                                            text = "Experimental",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Background page preview in a notification",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = keepFgEnabled,
-                                onCheckedChange = {
-                                    com.sky.browser.foreground.KeepRunForegroundSettings.setEnabled(it)
-                                    com.sky.browser.foreground.KeepRunForegroundService.sync(keepFgContext)
-                                }
-                            )
-                        }
                     }
                 }
             }
