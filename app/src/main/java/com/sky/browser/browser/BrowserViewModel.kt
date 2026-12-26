@@ -1199,7 +1199,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         url: String = "",
         profileId: String = if (_isPrivateMode.value) "private_session" else _currentProfileId.value,
         isPrivate: Boolean = _isPrivateMode.value,
-        autoDismiss: Boolean = true
+        autoDismiss: Boolean = true,
+        // Replacement tabs (close last / close all) pass the active id they
+        // are replacing: if something else became active while the insert
+        // was in flight (e.g. reopen-closed-tab), the blank replacement
+        // must not steal focus back.
+        activateOnlyIfActiveTabId: String? = null
     ) {
         val cleanUrl = UrlSanitizer.sanitize(url, stripTrackingParams.value)
         viewModelScope.launch {
@@ -1214,7 +1219,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             repository.saveTab(newTab)
             // Activate from the inserted value rather than waiting for Room's Flow
             // emission; this keeps the new-tab action visually immediate.
-            activateTab(newTab, autoDismiss)
+            if (activateOnlyIfActiveTabId == null ||
+                _activeTabId.value == activateOnlyIfActiveTabId
+            ) {
+                activateTab(newTab, autoDismiss)
+            }
         }
     }
 
@@ -1407,7 +1416,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 createNewTab(
                     profileId = profileId,
                     isPrivate = wasPrivate,
-                    autoDismiss = false
+                    autoDismiss = false,
+                    activateOnlyIfActiveTabId = tabId
                 )
             }
         }
@@ -1449,7 +1459,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             createNewTab(
                 profileId = profileId,
                 isPrivate = wasPrivate,
-                autoDismiss = false
+                autoDismiss = false,
+                activateOnlyIfActiveTabId = ""
             )
         }
     }
