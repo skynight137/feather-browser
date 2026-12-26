@@ -379,6 +379,25 @@ object McpTools {
 
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
+        // Keep-run-Foreground: the periodic loop keeps a fresh offscreen
+        // render of the active tab (static pages included); return that
+        // same render instead of drawing a cold backgrounded WebView.
+        if (McpSettings.state.value.keepRunForeground) {
+            val cached = McpRender.cached(tabId)
+            if (cached != null) {
+                val out = ByteArrayOutputStream()
+                cached.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val png = out.toByteArray()
+                if (png.size <= MAX_SCREENSHOT_BYTES) {
+                    return JSONObject()
+                        .put("content", JSONArray().put(JSONObject()
+                            .put("type", "image")
+                            .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
+                            .put("mimeType", "image/png")))
+                        .put("isError", false)
+                }
+            }
+        }
         val webView = awaitWebView(tabId)
             ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
         // Let Compose lay the tab out before drawing it; in the
@@ -477,7 +496,9 @@ object McpTools {
             // tool error, never take the app down with it.
             throw McpToolException("Screenshot failed: ${t.message}" + backgroundNote())
         }
-        runCatching { onMain { webView.setLayerType(prevLayer, null); webView.invalidate() } }
+        if (!McpSettings.state.value.keepRunForeground) {
+            runCatching { onMain { webView.setLayerType(prevLayer, null); webView.invalidate() } }
+        }
         if (png.size > MAX_SCREENSHOT_BYTES) throw McpToolException("Screenshot exceeds size cap.")
         return JSONObject()
             .put("content", JSONArray().put(JSONObject()

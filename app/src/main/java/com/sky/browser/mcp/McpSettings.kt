@@ -44,6 +44,8 @@ object McpSettings {
         val allowEvaluateJs: Boolean = false,
         val allowCookies: Boolean = false,
         val allowPrivateTabs: Boolean = false,
+        /** Keep-run-Foreground: render active tab into the FGS notification. Default OFF. */
+        val keepRunForeground: Boolean = false,
         /** null = all non-private profiles in scope; otherwise explicit set. */
         val allowedProfileIds: Set<String>? = null,
         val running: Boolean = false,
@@ -66,6 +68,7 @@ object McpSettings {
             allowEvaluateJs = p.getBoolean("allow_evaluate_js", false),
             allowCookies = p.getBoolean("allow_cookies", false),
             allowPrivateTabs = p.getBoolean("allow_private", false),
+            keepRunForeground = p.getBoolean("keep_run_foreground", false),
             allowedProfileIds = p.getString("allowed_profiles", null)
                 ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
                 ?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet() },
@@ -93,6 +96,11 @@ object McpSettings {
     fun setAllowCookies(value: Boolean) {
         requirePrefs().edit { putBoolean("allow_cookies", value) }
         update { it.copy(allowCookies = value) }
+    }
+
+    fun setKeepRunForeground(value: Boolean) {
+        requirePrefs().edit { putBoolean("keep_run_foreground", value) }
+        update { it.copy(keepRunForeground = value) }
     }
 
     fun setAllowPrivateTabs(value: Boolean) {

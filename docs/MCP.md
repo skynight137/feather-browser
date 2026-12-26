@@ -99,3 +99,19 @@ activity is destroyed, tools return "Browser UI is not open" until Sky
 is relaunched. Screenshot of a background-created tab uses an
 offscreen measure/layout pass, so it renders at display size without
 the window.
+
+### Keep run Foreground (opt-in, default off)
+
+Settings > MCP server > **Keep run Foreground**. Off (default): MCP
+runs normally, no page render in the notification. On: while MCP runs,
+the active tab is rendered offscreen every 2 seconds (software layer,
+measure/layout, draw to bitmap, capturePicture fallback) and shown as
+the foreground-service notification's big picture with page title/URL
+and a Stop action — like an in-app browser preview while Sky is
+backgrounded. The `screenshot` tool returns that same fresh render,
+which also fixes blank-white screenshots of static pages that finished
+loading before the app was backgrounded. Costs battery (periodic
+redraw + wake lock); heavy/WebGL/video pages may still render blank;
+the dataSync ~6h/day cap, Doze, and force-stop limits above apply.
+This is Sky's own mechanism, separate from device Picture-in-Picture /
+split-screen.
