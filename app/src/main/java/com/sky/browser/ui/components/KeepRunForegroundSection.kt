@@ -16,7 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,7 +39,7 @@ import com.sky.browser.foreground.KeepRunForegroundSettings
 fun LazyListScope.keepRunForegroundItems() {
     item(key = "keep_run_foreground_section") {
         val context = LocalContext.current
-        remember { KeepRunForegroundSettings.init(context) }
+        LaunchedEffect(context) { KeepRunForegroundSettings.init(context) }
         val enabled by KeepRunForegroundSettings.enabled.collectAsState()
         GlassySettingsCard(
             title = "KEEP RUN FOREGROUND",
