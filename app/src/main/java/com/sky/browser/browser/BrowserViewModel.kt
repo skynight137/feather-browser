@@ -2786,21 +2786,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return tabId
     }
 
-    fun mcpNavigate(tabId: String, url: String) {
+    /** Returns parsed URL; when [directLoad] the caller loads the registered WebView itself. */
+    fun mcpNavigate(tabId: String, url: String, directLoad: Boolean = false): String {
         val parsed = UrlSanitizer.sanitize(
             UrlUtils.parseInputToUrl(url, searchEngine.value), stripTrackingParams.value
         )
-        if (parsed.isBlank()) return
+        if (parsed.isBlank()) return ""
         if (_activeTabId.value != tabId) selectTab(tabId, autoDismiss = false)
         _activeTabState.update {
             if (it?.id == tabId) it.copy(url = parsed, isLoading = true, progress = 10) else it
         }
         viewModelScope.launch {
-            _webViewActionEvent.emit(WebViewAction.LoadUrl(parsed, targetTabId = tabId))
+            // Background: Compose collector may be paused, SharedFlow
+            // LoadUrl would be lost. Direct load bypasses it.
+            if (!directLoad) {
+                _webViewActionEvent.emit(WebViewAction.LoadUrl(parsed, targetTabId = tabId))
+            }
             currentTabs.value.find { it.id == tabId }?.let {
                 repository.saveTab(it.copy(url = parsed))
             }
         }
+        return parsed
     }
 
     fun mcpTabAction(tabId: String, action: String) {

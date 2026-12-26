@@ -320,14 +320,24 @@ object McpTools {
         requireNavigableUrl(url)
         val tabId = resolveTabId(args)
         val vm = viewModel()
-        // The LoadUrl action is a SharedFlow event: emitted before the
-        // tab's container composes (background open/switch), it would be
-        // lost. Activate + wait for the WebView first.
-        awaitWebView(tabId)?.let { wv ->
-            onMain { runCatching { wv.onResume() }; runCatching { wv.resumeTimers() } }
+        // Background navigate (Redmi bug): LoadUrl SharedFlow collector
+        // is Compose LaunchedEffect, paused backgrounded, event lost,
+        // tab never loads, screenshot "WebView is not loaded". Load
+        // the registered WebView directly instead.
+        val wv = awaitWebView(tabId, 15_000)
+        val parsed = onMain { vm.mcpNavigate(tabId, url, directLoad = wv != null) }
+        if (wv != null && parsed.isNotBlank()) {
+            onMain {
+                runCatching { wv.onResume() }
+                runCatching { wv.resumeTimers() }
+                wv.loadUrl(parsed)
+            }
         }
-        onMain { vm.mcpNavigate(tabId, url) }
-        return jsonResult(JSONObject().put("tabId", tabId).put("url", url))
+        return jsonResult(
+            JSONObject().put("tabId", tabId).put("url", parsed.ifBlank { url })
+                .put("loaded", wv != null)
+                .put("browserForeground", McpRegistry.activityResumed)
+        )
     }
 
     private fun tabAction(action: String, args: JSONObject): JSONObject {
@@ -396,7 +406,9 @@ object McpTools {
         // Keep run Foreground (independent feature): its loop keeps a fresh
         // render of the active tab (static pages included); return that
         // same render instead of drawing a cold backgrounded WebView.
-        if (com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) {
+        run {
+            // Fresh cached render wins regardless of toggle state now:
+            // it is the last valid background frame.
             val cached = com.sky.browser.foreground.PageRender.cached(tabId)
             if (cached != null) {
                 val out = ByteArrayOutputStream()
@@ -412,7 +424,7 @@ object McpTools {
                 }
             }
         }
-        val webView = awaitWebView(tabId)
+        val webView = awaitWebView(tabId, 15_000)
             ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
         // Let Compose lay the tab out before drawing it; in the
         // background layout can take longer than a fixed sleep.

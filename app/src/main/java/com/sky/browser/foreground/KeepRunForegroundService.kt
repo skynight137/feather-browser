@@ -95,7 +95,8 @@ class KeepRunForegroundService : Service() {
         runCatching {
             manager.notify(NOTIFICATION_ID, buildNotification(preview, webView.title, webView.url))
         }
-        if (preview !== bitmap) preview.recycle()
+        // Do not recycle preview: SystemUI may still hold it for the
+        // expanded notification; recycling froze the preview image.
         return MIN_INTERVAL_MS
     }
 
@@ -251,10 +252,15 @@ class KeepRunForegroundService : Service() {
             )
         }
 
-        /** Immediate render poke (app backgrounding); no-op when OFF. */
+        @Volatile private var lastPokeMs = 0L
+
+        /** Immediate render poke (app backgrounding / page scroll); no-op when OFF. Throttled: scroll fires continuously. */
         fun poke(context: Context) {
             KeepRunForegroundSettings.init(context)
             if (!KeepRunForegroundSettings.enabled.value) return
+            val now = System.currentTimeMillis()
+            if (now - lastPokeMs < 1_000) return
+            lastPokeMs = now
             runCatching {
                 ContextCompat.startForegroundService(
                     context,

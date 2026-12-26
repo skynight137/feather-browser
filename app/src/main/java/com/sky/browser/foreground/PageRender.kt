@@ -92,11 +92,19 @@ object PageRender {
             // invalidate() alone never regenerates the display list on
             // a real GPU device (emulator software rendering hides
             // this). measure/layout + invalidate makes Chromium replay.
+            // Preserve scroll: layout() can reset scroll to top, which
+            // froze the notification preview at page top after the
+            // user scrolled (Xi bug).
+            val scrollX = webView.scrollX
+            val scrollY = webView.scrollY
             webView.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
             )
             webView.layout(0, 0, width, height)
+            if (webView.scrollX != scrollX || webView.scrollY != scrollY) {
+                webView.scrollTo(scrollX, scrollY)
+            }
             webView.invalidate()
             val scale = minOf(1f, maxWidth.toFloat() / width)
             val bitmap = createBitmap(
@@ -112,9 +120,12 @@ object PageRender {
                 @Suppress("DEPRECATION")
                 val picture = runCatching { webView.capturePicture() }.getOrNull()
                 if (picture != null && picture.width > 0 && picture.height > 0) {
+                    // capturePicture is the whole page; offset by the
+                    // current scroll so a scrolled page previews the
+                    // scrolled viewport, not the top.
                     canvas.drawColor(Color.WHITE)
                     canvas.save()
-                    canvas.scale(width.toFloat() / picture.width, height.toFloat() / picture.height)
+                    canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
                     picture.draw(canvas)
                     canvas.restore()
                 }

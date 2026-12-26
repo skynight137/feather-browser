@@ -861,12 +861,36 @@ fun BrowserScreen(
             onOpenSettings = { viewModel.openSheet(ActiveSheet.SETTINGS) },
             onOpenUserScripts = { viewModel.openSheet(ActiveSheet.USER_SCRIPTS) },
             onExitBrowser = {
+                // Exit means fully kill the app (Xi): stop every
+                // foreground service and turn their toggles off so
+                // nothing (MCP, Keep run Foreground, media) keeps the
+                // process alive or restarts it. finishAndRemoveTask
+                // alone left services + process running.
                 MediaSessionManager.stopPlayback(context)
+                runCatching {
+                    com.sky.browser.mcp.McpSettings.init(context)
+                    com.sky.browser.mcp.McpSettings.setEnabled(false)
+                    com.sky.browser.mcp.McpService.stop(context)
+                }
+                runCatching {
+                    com.sky.browser.foreground.KeepRunForegroundSettings.init(context)
+                    com.sky.browser.foreground.KeepRunForegroundSettings.setEnabled(false)
+                    com.sky.browser.foreground.KeepRunForegroundService.stop(context)
+                }
+                runCatching {
+                    context.stopService(
+                        android.content.Intent(
+                            context,
+                            com.sky.browser.media.MediaPlaybackService::class.java
+                        )
+                    )
+                }
                 val activity = context as? android.app.Activity
                 // Clear the private jar/rows before finishing so exiting
                 // from private mode leaves nothing behind.
                 viewModel.exitBrowser {
                     activity?.finishAndRemoveTask()
+                    android.os.Process.killProcess(android.os.Process.myPid())
                 }
             },
             onDismiss = { showMenuSheet = false }
