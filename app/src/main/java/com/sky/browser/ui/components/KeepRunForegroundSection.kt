@@ -72,11 +72,9 @@ fun LazyListScope.keepRunForegroundItems() {
                         }
                     }
                     Text(
-                        text = "Keep Sky running in the background and show the active page " +
-                            "live in a notification, like an in-app browser preview. " +
-                            "Independent of the MCP server. Uses more battery. " +
-                            "Experimental: on some devices the background page may " +
-                            "not render, so the preview can be blank.",
+                        text = "Show the active page live in a notification while " +
+                            "backgrounded. Independent of MCP; uses more battery. " +
+                            "Experimental: preview can be blank on some devices.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +100,46 @@ fun SettingsScreen(
     // MCP blocks below can be separate LazyColumn items.
     val mcpHolder = rememberMcpSettingsHolder()
 
+    // Settings clean look: search + collapsible advanced group.
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+    val searching = settingsQuery.isNotBlank()
+    fun matches(keywords: String) = settingsQueryMatches(settingsQuery, keywords)
+    val showQuick = matches(
+        "quick toggles ad tracker blocker background play mcp server keep run foreground experimental"
+    )
+    val showSearch = matches("search engine default google duckduckgo bing brave")
+    val showAppearance = matches(
+        "appearance theme mode light dark amoled material you dynamic colors toolbar position text zoom"
+    )
+    val showNewTab = matches("new tab page layout style weather temperature celsius fahrenheit home")
+    val showMedia = matches("media background playback play youtube audio video")
+    val showDownloads = matches("downloads download provider external manager 1dm adm idm")
+    val showDefaultBrowser = matches("default browser open links role")
+    val showPrivacy1 = matches("privacy security ad tracker blocker block third party cookies")
+    val showPrivacy2 = matches(
+        "privacy tracking consent strip link parameters utm fbclid gclid global privacy control gpc " +
+            "do not track dnt cookie consent popups banners hide"
+    )
+    val showPrivacy3 = matches("privacy https enforcement prefer only clear browsing data cache delete")
+    val showUpdates = matches("updates update source stable beta check automatically version download install")
+    val showAbout = matches("about engine version webview source code github developer")
+    val showKeepFg = matches("keep run foreground experimental background notification preview render")
+    val showMcp = matches(
+        "mcp server pairing token qr evaluate_js javascript cookies private tabs profile scope audit log endpoint port"
+    )
+    val showDiagnostics = matches("diagnostics export freeze stall frame timings clear stalls")
+    val showBrowserCategory =
+        showSearch || showAppearance || showNewTab || showMedia || showDownloads || showDefaultBrowser
+    val showPrivacyCategory = showPrivacy1 || showPrivacy2 || showPrivacy3
+    val showSystemCategory = showUpdates || showAbout
+    val showAdvancedHeader = showKeepFg || showMcp || showDiagnostics
+    // Searching forces the advanced group open: a match must never stay
+    // hidden behind the collapsed header.
+    val showAdvancedChildren = advancedExpanded || searching
+    val anySettingsVisible = showQuick || showBrowserCategory || showPrivacyCategory ||
+        showSystemCategory || showAdvancedHeader
+
     // Freeze diagnostics: frame timing while Settings is on screen.
     DisposableEffect(Unit) {
         Diagnostics.startFrameRecording()
@@ -161,6 +202,32 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    OutlinedTextField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        singleLine = true,
+                        placeholder = { Text("Search settings") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null
+                            )
+                        },
+                        trailingIcon = if (settingsQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { settingsQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear search"
+                                    )
+                                }
+                            }
+                        } else null,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     )
@@ -180,476 +247,718 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Section: APPEARANCE & THEME
-            item(key = "appearance_section") {
-                GlassySettingsCard(
-                    title = "APPEARANCE & THEME",
-                    icon = Icons.Default.Palette
-                ) {
-                    Text(
-                        text = "Theme Mode",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Choose between Light, Dark, or AMOLED true pitch black",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+            // Clean look (Xi, 2026-12-26): quick toggles on top, then
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            // grouped categories; Advanced & Experimental collapsed by
+
+            // default. Search filters sections by keyword and forces
+
+            // the advanced group open so matches are never hidden.
+
+            if (showQuick) {
+                item(key = "quick_toggles") {
+                    val keepFgContext = LocalContext.current
+                    remember { com.sky.browser.foreground.KeepRunForegroundSettings.init(keepFgContext) }
+                    val keepFgEnabled by com.sky.browser.foreground.KeepRunForegroundSettings.enabled.collectAsState()
+                    val mcpState = mcpHolder.state.value
+                    GlassySettingsCard(
+                        title = "QUICK TOGGLES",
+                        icon = Icons.Default.Tune
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT).forEach { mode ->
-                                val isSelected = themeMode == mode
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onThemeModeChange(mode) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    label = {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = if (mode == AppThemeMode.SYSTEM) "System Default" else "Light Theme",
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(AppThemeMode.DARK, AppThemeMode.AMOLED).forEach { mode ->
-                                val isSelected = themeMode == mode
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onThemeModeChange(mode) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    label = {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = if (mode == AppThemeMode.DARK) "Dark Theme" else "AMOLED Black",
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    if (supportsMaterialYou) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 12.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        QuickToggleRow(
+                            title = "Ad & Tracker Blocker",
+                            subtitle = "Blocks ads, tracking beacons & telemetry",
+                            checked = isAdBlockEnabled,
+                            onChange = onToggleAdBlock
                         )
-
+                        QuickToggleDivider()
+                        QuickToggleRow(
+                            title = "Background Play",
+                            subtitle = "Keep media playing when switching tabs or minimizing",
+                            checked = enableBackgroundPlay,
+                            onChange = onToggleBackgroundPlay
+                        )
+                        QuickToggleDivider()
+                        QuickToggleRow(
+                            title = "MCP server",
+                            subtitle = if (mcpState.running) "Running at ${mcpHolder.endpoint}"
+                            else "Stopped — details in Advanced & Experimental",
+                            checked = mcpState.enabled,
+                            onChange = { mcpHolder.setMcpEnabled(it) }
+                        )
+                        QuickToggleDivider()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Keep run Foreground",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer
+                                    ) {
+                                        Text(
+                                            text = "Experimental",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = "Material You Dynamic Colors",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Extracts accent tones from system wallpaper",
+                                    text = "Background page preview in a notification",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
-                                checked = useMaterialYou,
-                                onCheckedChange = onToggleMaterialYou
+                                checked = keepFgEnabled,
+                                onCheckedChange = {
+                                    com.sky.browser.foreground.KeepRunForegroundSettings.setEnabled(it)
+                                    com.sky.browser.foreground.KeepRunForegroundService.sync(keepFgContext)
+                                }
                             )
                         }
                     }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
-                    )
-
-                    Text(
-                        text = "Toolbar Position",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Choose between the compact floating command dock or classic top bar",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ToolbarPosition.entries.forEach { pos ->
-                            val isSelected = toolbarPosition == pos
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onToolbarPositionChange(pos) },
-                                shape = RoundedCornerShape(10.dp),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                    borderWidth = 1.dp,
-                                    selectedBorderWidth = 1.5.dp
-                                ),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                label = {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = pos.displayName,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Default Web Page Text Zoom",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Adjusts text scale across websites ($pageTextZoom%)",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (pageTextZoom != 100) {
-                            TextButton(onClick = { onPageTextZoomChange(100) }) {
-                                Text("Reset", fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    // Local drag state: committing per tick wrote prefs and
-                    // re-zoomed every WebView on the main thread mid-scroll.
-                    var zoomDrag by remember(pageTextZoom) { mutableStateOf(pageTextZoom.toFloat()) }
-                    Slider(
-                        value = zoomDrag,
-                        onValueChange = { raw ->
-                            zoomDrag = ((raw / 10f).toInt() * 10).coerceIn(50, 200).toFloat()
-                        },
-                        onValueChangeFinished = { onPageTextZoomChange(zoomDrag.toInt()) },
-                        valueRange = 50f..200f,
-                        steps = 14
-                    )
                 }
             }
 
-            // Section: NEW TAB PAGE
-            item(key = "new_tab_section") {
-                GlassySettingsCard(
-                    title = "NEW TAB PAGE",
-                    icon = Icons.Default.Tab
-                ) {
-                    Text(
-                        text = "Layout Style",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Customize the look and density of the home tab",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+            if (showBrowserCategory) {
+                item(key = "cat_browser") { SettingsCategoryHeader("BROWSER") }
+            }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (showSearch) {
+                item(key = "search_section") {
+                    GlassySettingsCard(
+                        title = "SEARCH & GENERAL",
+                        icon = Icons.Default.Search
                     ) {
-                        NewTabStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = newTabStyle == style,
-                                onClick = { onNewTabStyleChange(style) },
-                                label = { Text(style.displayName, fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        Text(
+                            text = "Default Search Engine",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SearchEngine.entries.forEach { engine ->
+                            val isSelected = searchEngine == engine
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSearchEngineChange(engine) }
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = { onSearchEngineChange(engine) }
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = engine.displayName,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
+                }
+            }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                    )
-
-                    // Weather on New Tab toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+            if (showAppearance) {
+                item(key = "appearance_section") {
+                    GlassySettingsCard(
+                        title = "APPEARANCE & THEME",
+                        icon = Icons.Default.Palette
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Local Weather Widget",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Shows real-time weather on Home screen (Productivity & Zen Minimal mode, zero location permissions needed)",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Text(
+                            text = "Theme Mode",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Light, Dark, or AMOLED pitch black",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT).forEach { mode ->
+                                    val isSelected = themeMode == mode
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onThemeModeChange(mode) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        label = {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (mode == AppThemeMode.SYSTEM) "System Default" else "Light Theme",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(AppThemeMode.DARK, AppThemeMode.AMOLED).forEach { mode ->
+                                    val isSelected = themeMode == mode
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onThemeModeChange(mode) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        label = {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (mode == AppThemeMode.DARK) "Dark Theme" else "AMOLED Black",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
-                        Switch(
-                            checked = isWeatherEnabled,
-                            onCheckedChange = onToggleWeather
+
+                        if (supportsMaterialYou) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Material You Dynamic Colors",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Accent colors from your wallpaper",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = useMaterialYou,
+                                    onCheckedChange = onToggleMaterialYou
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                        )
+
+                        Text(
+                            text = "Toolbar Position",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Floating dock or classic top bar",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ToolbarPosition.entries.forEach { pos ->
+                                val isSelected = toolbarPosition == pos
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onToolbarPositionChange(pos) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = isSelected,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                                        selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                        borderWidth = 1.dp,
+                                        selectedBorderWidth = 1.5.dp
+                                    ),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        labelColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    label = {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = pos.displayName,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Default Web Page Text Zoom",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Text scale across websites ($pageTextZoom%)",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (pageTextZoom != 100) {
+                                TextButton(onClick = { onPageTextZoomChange(100) }) {
+                                    Text("Reset", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        // Local drag state: committing per tick wrote prefs and
+                        // re-zoomed every WebView on the main thread mid-scroll.
+                        var zoomDrag by remember(pageTextZoom) { mutableStateOf(pageTextZoom.toFloat()) }
+                        Slider(
+                            value = zoomDrag,
+                            onValueChange = { raw ->
+                                zoomDrag = ((raw / 10f).toInt() * 10).coerceIn(50, 200).toFloat()
+                            },
+                            onValueChangeFinished = { onPageTextZoomChange(zoomDrag.toInt()) },
+                            valueRange = 50f..200f,
+                            steps = 14
                         )
                     }
+                }
+            }
 
-                    if (isWeatherEnabled) {
+            if (showNewTab) {
+                item(key = "new_tab_section") {
+                    GlassySettingsCard(
+                        title = "NEW TAB PAGE",
+                        icon = Icons.Default.Tab
+                    ) {
+                        Text(
+                            text = "Layout Style",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Look and density of the home tab",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NewTabStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = newTabStyle == style,
+                                    onClick = { onNewTabStyleChange(style) },
+                                    label = { Text(style.displayName, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                         )
 
+                        // Weather on New Tab toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Temperature Unit",
+                                    text = "Local Weather Widget",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (isWeatherFahrenheit) "Displaying in Fahrenheit (°F)" else "Displaying in Celsius (°C)",
+                                    text = "Real-time weather on the home tab, no location permission",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            FilterChip(
-                                selected = isWeatherFahrenheit,
-                                onClick = { onToggleWeatherFahrenheit(!isWeatherFahrenheit) },
-                                label = { Text(if (isWeatherFahrenheit) "°F" else "°C", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                            Switch(
+                                checked = isWeatherEnabled,
+                                onCheckedChange = onToggleWeather
                             )
                         }
-                    }
-                }
-            }
 
-            // Section: SEARCH ENGINE
-            item(key = "search_section") {
-                GlassySettingsCard(
-                    title = "SEARCH & GENERAL",
-                    icon = Icons.Default.Search
-                ) {
-                    Text(
-                        text = "Default Search Engine",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SearchEngine.entries.forEach { engine ->
-                        val isSelected = searchEngine == engine
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSearchEngineChange(engine) }
-                                .padding(vertical = 2.dp)
-                        ) {
+                        if (isWeatherEnabled) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = { onSearchEngineChange(engine) }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = engine.displayName,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Section: MEDIA & BACKGROUND PLAYBACK
-            item(key = "media_section") {
-                GlassySettingsCard(
-                    title = "MEDIA & BACKGROUND PLAYBACK",
-                    icon = Icons.Default.PlayCircle
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Background Play (YouTube & Media)",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Keep audio and video playing when switching tabs or minimizing the browser",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = enableBackgroundPlay,
-                            onCheckedChange = onToggleBackgroundPlay
-                        )
-                    }
-                }
-            }
-
-            // Section: DOWNLOADS & EXTERNAL TOOLS
-            item(key = "downloads_section") {
-                GlassySettingsCard(
-                    title = "DOWNLOADS & EXTERNAL TOOLS",
-                    icon = Icons.Default.Download
-                ) {
-                    Text(
-                        text = "Download Provider",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Choose whether to download files using the built-in manager or open your installed external download manager (1DM, ADM, IDM, Aria2, etc.)",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    DownloadProvider.entries.forEach { provider ->
-                        val isSelected = downloadProvider == provider
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onDownloadProviderChange(provider) }
-                                .padding(vertical = 2.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = { onDownloadProviderChange(provider) }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = provider.displayName,
+                                        text = "Temperature Unit",
                                         fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = provider.description,
+                                        text = if (isWeatherFahrenheit) "Displaying in Fahrenheit (°F)" else "Displaying in Celsius (°C)",
                                         fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                FilterChip(
+                                    selected = isWeatherFahrenheit,
+                                    onClick = { onToggleWeatherFahrenheit(!isWeatherFahrenheit) },
+                                    label = { Text(if (isWeatherFahrenheit) "°F" else "°C", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Section: PRIVACY & SECURITY
-            item(key = "privacy_section") {
-                GlassySettingsCard(
-                    title = "PRIVACY & SECURITY",
-                    icon = Icons.Default.Shield
-                ) {
-                    // Ad & Tracker Blocker
+            if (showMedia) {
+                item(key = "media_section") {
+                    GlassySettingsCard(
+                        title = "MEDIA & BACKGROUND PLAYBACK",
+                        icon = Icons.Default.PlayCircle
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Background Play (YouTube & Media)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Keep playing when switching tabs or minimizing",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = enableBackgroundPlay,
+                                onCheckedChange = onToggleBackgroundPlay
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showDownloads) {
+                item(key = "downloads_section") {
+                    GlassySettingsCard(
+                        title = "DOWNLOADS & EXTERNAL TOOLS",
+                        icon = Icons.Default.Download
+                    ) {
+                        Text(
+                            text = "Download Provider",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Built-in manager or your external download app (1DM, ADM, IDM)",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        DownloadProvider.entries.forEach { provider ->
+                            val isSelected = downloadProvider == provider
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onDownloadProviderChange(provider) }
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = { onDownloadProviderChange(provider) }
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = provider.displayName,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = provider.description,
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showDefaultBrowser) {
+                item(key = "default_browser_section") {
+                    GlassySettingsCard(
+                        title = "DEFAULT BROWSER",
+                        icon = Icons.Default.Public
+                    ) {
+                        var isDefaultBrowser by remember { mutableStateOf(false) }
+                        var roleAvailable by remember { mutableStateOf(false) }
+                        val roleScope = rememberCoroutineScope()
+                        // RoleManager is a binder call into system_server; keep
+                        // it off the main thread so it cannot stall scroll when
+                        // this item is prefetched.
+                        suspend fun refreshRoleState() {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val (available, held) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                    (rm?.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) == true) to
+                                        (rm?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true)
+                                }
+                                roleAvailable = available
+                                isDefaultBrowser = held
+                            }
+                        }
+                        val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+                        ) { roleScope.launch { refreshRoleState() } }
+                        LaunchedEffect(Unit) { refreshRoleState() }
+                        Text(
+                            text = when {
+                                isDefaultBrowser -> "Sky is your default browser"
+                                roleAvailable -> "Open links from other apps in Sky"
+                                else -> "Set Sky as the default browser in system settings"
+                            },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roleAvailable && !isDefaultBrowser) {
+                                        roleScope.launch {
+                                            val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                                rm?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
+                                            }
+                                            if (intent != null) roleLauncher.launch(intent)
+                                        }
+                                    } else {
+                                        context.startActivity(
+                                            android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Unable to open default browser settings",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = !isDefaultBrowser,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (isDefaultBrowser) "Default Browser" else "Set as Default Browser")
+                        }
+                    }
+                }
+            }
+
+            if (showPrivacyCategory) {
+                item(key = "cat_privacy") { SettingsCategoryHeader("PRIVACY & SECURITY") }
+            }
+
+            if (showPrivacy1) {
+                item(key = "privacy_section") {
+                    GlassySettingsCard(
+                        title = "PRIVACY & SECURITY",
+                        icon = Icons.Default.Shield
+                    ) {
+                        // Ad & Tracker Blocker
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ad & Tracker Blocker",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Blocks ads, tracking beacons & telemetry",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = isAdBlockEnabled,
+                                onCheckedChange = onToggleAdBlock
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+
+                        // 3rd-Party Cookies
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Block 3rd-Party Cookies",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Prevents cross-site tracking and profiling",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        Switch(
+                            checked = blockThirdPartyCookies,
+                            onCheckedChange = onToggleBlockThirdPartyCookies
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    )
+
+                    }
+                }
+            }
+
+            if (showPrivacy2) {
+                item(key = "privacy_section_2") {
+                    GlassySettingsCard(
+                        title = "TRACKING & CONSENT",
+                        icon = Icons.Default.Shield
+                    ) {
+                    // Strip Tracking Parameters
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ad & Tracker Blocker",
+                                text = "Strip Link Tracking Parameters",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Native rule engine intercepts ads, tracking beacons & telemetry",
+                                text = "Removes utm_*, fbclid, gclid and similar tokens from URLs",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
-                            checked = isAdBlockEnabled,
-                            onCheckedChange = onToggleAdBlock
+                            checked = stripTrackingParams,
+                            onCheckedChange = onToggleStripTrackingParams
                         )
                     }
 
@@ -658,175 +967,57 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     )
 
-                    // 3rd-Party Cookies
+                    // Global Privacy Control (GPC) & Do Not Track
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Block 3rd-Party Cookies",
+                                text = "Global Privacy Control (GPC) & DNT",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Prevents cross-site tracking and profiling",
+                                text = "Ask sites not to sell or share your data (GPC + DNT)",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    Switch(
-                        checked = blockThirdPartyCookies,
-                        onCheckedChange = onToggleBlockThirdPartyCookies
-                    )
-                }
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-
-                }
-            }
-
-            item(key = "privacy_section_2") {
-                GlassySettingsCard(
-                    title = "PRIVACY & SECURITY (CONT.)",
-                    icon = Icons.Default.Shield
-                ) {
-                // Strip Tracking Parameters
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Strip Link Tracking Parameters",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Automatically removes utm_*, fbclid, gclid, msclkid, and affiliate tracking tokens from URLs",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Switch(
+                            checked = sendPrivacySignals,
+                            onCheckedChange = onToggleSendPrivacySignals
                         )
                     }
-                    Switch(
-                        checked = stripTrackingParams,
-                        onCheckedChange = onToggleStripTrackingParams
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     )
-                }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-
-                // Global Privacy Control (GPC) & Do Not Track
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Global Privacy Control (GPC) & DNT",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Sends navigator.globalPrivacyControl and Do Not Track signals asking sites not to sell or share data",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = sendPrivacySignals,
-                        onCheckedChange = onToggleSendPrivacySignals
-                    )
-                }
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-
-                // Cookie Consent Banner Auto-Decliner
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hide Cookie Consent Popups",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Automatically declines non-essential cookie banners (OneTrust, Cookiebot, Didomi, Quantcast) and hides consent overlays",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = hideCookieBanners,
-                        onCheckedChange = onToggleHideCookieBanners
-                    )
-                }
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-
-                }
-            }
-
-            item(key = "privacy_section_3") {
-                GlassySettingsCard(
-                    title = "PRIVACY & SECURITY (CONT.)",
-                    icon = Icons.Default.Shield
-                ) {
-                // HTTPS Enforcement
-                    Text(
-                        text = "HTTPS Enforcement",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    // Cookie Consent Banner Auto-Decliner
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        listOf(
-                            HttpsMode.PREFER_HTTPS to "Prefer HTTPS",
-                            HttpsMode.HTTPS_ONLY to "HTTPS Only",
-                            HttpsMode.NORMAL to "Standard"
-                        ).forEach { (mode, label) ->
-                            val isSelected = httpsMode == mode
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onHttpsModeChange(mode) },
-                                shape = RoundedCornerShape(10.dp),
-                                label = {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Hide Cookie Consent Popups",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Auto-declines non-essential cookie banners, hides overlays",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Switch(
+                            checked = hideCookieBanners,
+                            onCheckedChange = onToggleHideCookieBanners
+                        )
                     }
 
                     HorizontalDivider(
@@ -834,236 +1025,300 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     )
 
-                    // Clear data button
-                    OutlinedButton(
-                        onClick = onOpenClearData,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clear Browsing Data & Cache", fontWeight = FontWeight.Medium)
                     }
                 }
             }
 
-            // Section: DEFAULT BROWSER
-            item(key = "default_browser_section") {
-                GlassySettingsCard(
-                    title = "DEFAULT BROWSER",
-                    icon = Icons.Default.Public
-                ) {
-                    var isDefaultBrowser by remember { mutableStateOf(false) }
-                    var roleAvailable by remember { mutableStateOf(false) }
-                    val roleScope = rememberCoroutineScope()
-                    // RoleManager is a binder call into system_server; keep
-                    // it off the main thread so it cannot stall scroll when
-                    // this item is prefetched.
-                    suspend fun refreshRoleState() {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val (available, held) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                                (rm?.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) == true) to
-                                    (rm?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true)
+            if (showPrivacy3) {
+                item(key = "privacy_section_3") {
+                    GlassySettingsCard(
+                        title = "HTTPS & DATA",
+                        icon = Icons.Default.Shield
+                    ) {
+                    // HTTPS Enforcement
+                        Text(
+                            text = "HTTPS Enforcement",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                HttpsMode.PREFER_HTTPS to "Prefer HTTPS",
+                                HttpsMode.HTTPS_ONLY to "HTTPS Only",
+                                HttpsMode.NORMAL to "Standard"
+                            ).forEach { (mode, label) ->
+                                val isSelected = httpsMode == mode
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onHttpsModeChange(mode) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    label = {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            roleAvailable = available
-                            isDefaultBrowser = held
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+
+                        // Clear data button
+                        OutlinedButton(
+                            onClick = onOpenClearData,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Clear Browsing Data & Cache", fontWeight = FontWeight.Medium)
                         }
                     }
-                    val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-                    ) { roleScope.launch { refreshRoleState() } }
-                    LaunchedEffect(Unit) { refreshRoleState() }
-                    Text(
-                        text = when {
-                            isDefaultBrowser -> "Sky is your default browser"
-                            roleAvailable -> "Open links from other apps in Sky"
-                            else -> "Set Sky as the default browser in system settings"
-                        },
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            try {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roleAvailable && !isDefaultBrowser) {
-                                    roleScope.launch {
-                                        val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                                            rm?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
-                                        }
-                                        if (intent != null) roleLauncher.launch(intent)
-                                    }
-                                } else {
-                                    context.startActivity(
-                                        android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                }
+            }
+
+            if (showSystemCategory) {
+                item(key = "cat_system") { SettingsCategoryHeader("SYSTEM") }
+            }
+
+            if (showUpdates) {
+                updateItems()
+            }
+
+            if (showAbout) {
+                item(key = "about_section") {
+                    GlassySettingsCard(
+                        title = "ABOUT & ENGINE",
+                        icon = Icons.Default.Info
+                    ) {
+                        Text(
+                            text = "Sky Browser",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sky Browser — our browser, built our way",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Version ${com.sky.browser.BuildConfig.VERSION_NAME} • Jetpack Compose M3 • Multi-Profile Identities & Adblock",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Engine Info:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = webViewInfo,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenRepository)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Code,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Unable to open default browser settings",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "About Developer & Source Code",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "skynight137/sky-browser on GitHub",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open GitHub Repository",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                        },
-                        enabled = !isDefaultBrowser,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Public,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isDefaultBrowser) "Default Browser" else "Set as Default Browser")
-                    }
-                }
-            }
-
-            // Section: MCP SERVER — separate LazyColumn items (intro /
-            // pairing / opt-ins / scope / audit) so no single multi-screen
-            // item is prefetched/remeasured on the scroll path.
-            keepRunForegroundItems()
-
-            mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
-
-            // Section: UPDATES — auto-update source beta/stable.
-            updateItems()
-
-            // Section: DIAGNOSTICS (freeze hunt: export, send file back)
-            item(key = "diagnostics_section") {
-                GlassySettingsCard(
-                    title = "DIAGNOSTICS",
-                    icon = Icons.Default.BugReport
-                ) {
-                    Text(
-                        text = "If Settings freezes or stutters: scroll Settings first, then tap " +
-                            "Export diagnostics and send the saved sky-diagnostics.json file. " +
-                            "It contains frame timings, per-section timings and main-thread stall " +
-                            "stack traces — no browsing data, no cookies, no tokens.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row {
-                        Button(onClick = { diagnosticsExportLauncher.launch("sky-diagnostics.json") }) {
-                            Text("Export diagnostics")
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(onClick = {
-                            Diagnostics.clearStalls()
-                            android.widget.Toast.makeText(
-                                context, "Stall records cleared", android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }) { Text("Clear stalls") }
                     }
                 }
             }
 
-            // Section: ABOUT & ENGINE
-            item(key = "about_section") {
-                GlassySettingsCard(
-                    title = "ABOUT & ENGINE",
-                    icon = Icons.Default.Info
-                ) {
-                    Text(
-                        text = "Sky Browser",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Sky Browser — our browser, built our way",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Version ${com.sky.browser.BuildConfig.VERSION_NAME} • Jetpack Compose M3 • Multi-Profile Identities & Adblock",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Engine Info:",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = webViewInfo,
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                    )
-
+            if (showAdvancedHeader) {
+                item(key = "advanced_header") {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenRepository)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(enabled = !searching) { advancedExpanded = !advancedExpanded }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Code,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Science,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "About Developer & Source Code",
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = "ADVANCED & EXPERIMENTAL",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "skynight137/sky-browser on GitHub",
+                                    text = "MCP server · Keep run Foreground · Diagnostics",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open GitHub Repository",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (!searching) {
+                                Icon(
+                                    imageVector = if (showAdvancedChildren)
+                                        Icons.Default.KeyboardArrowUp
+                                    else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = if (showAdvancedChildren)
+                                        "Collapse advanced settings"
+                                    else "Expand advanced settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showAdvancedChildren && showKeepFg) {
+                keepRunForegroundItems()
+            }
+
+            if (showAdvancedChildren && showMcp) {
+                mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
+            }
+
+            if (showAdvancedChildren && showDiagnostics) {
+                item(key = "diagnostics_section") {
+                    GlassySettingsCard(
+                        title = "DIAGNOSTICS",
+                        icon = Icons.Default.BugReport
+                    ) {
+                        Text(
+                            text = "Scroll Settings, then export sky-diagnostics.json and send it back. " +
+                                "Frame timings + stall traces only — no browsing data, cookies, or tokens.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row {
+                            Button(onClick = { diagnosticsExportLauncher.launch("sky-diagnostics.json") }) {
+                                Text("Export diagnostics")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(onClick = {
+                                Diagnostics.clearStalls()
+                                android.widget.Toast.makeText(
+                                    context, "Stall records cleared", android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }) { Text("Clear stalls") }
+                        }
+                    }
+                }
+            }
+
+            if (!anySettingsVisible) {
+                item(key = "settings_no_results") {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp)
+                    ) {
+                        Text(
+                            text = "No settings match \"$settingsQuery\"",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = { settingsQuery = "" }) {
+                            Text("Clear search")
                         }
                     }
                 }
@@ -1140,6 +1395,67 @@ internal fun GlassySettingsCard(
             )
         }
     }
+}
+
+/**
+ * Settings search matching: every whitespace-separated query token must
+ * appear in the section keywords (case-insensitive). Blank query matches
+ * everything. Pure so it is unit-testable.
+ */
+internal fun settingsQueryMatches(query: String, keywords: String): Boolean {
+    val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return true
+    val haystack = keywords.lowercase()
+    return tokens.all { it in haystack }
+}
+
+/** Small category label above a group of settings cards. */
+@Composable
+internal fun SettingsCategoryHeader(title: String) {
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.2.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+    )
+}
+
+@Composable
+private fun QuickToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun QuickToggleDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 10.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    )
 }
 
 @Composable
