@@ -1,5 +1,6 @@
 package com.sky.browser.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
@@ -31,6 +32,9 @@ import com.sky.browser.media.MediaSessionManager
 import com.sky.browser.ui.components.*
 import kotlinx.coroutines.delay
 
+// Scaffold innerPadding deliberately unused: content insets are computed
+// manually below so WebView layout does not thrash on bar animations.
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
@@ -386,7 +390,7 @@ fun BrowserScreen(
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
+        ) { _ ->
             val activeTabId = activeTabState?.id ?: ""
             val activeTabProfileId = activeTabState?.profileId
             val activeTabUrl = activeTabState?.url
