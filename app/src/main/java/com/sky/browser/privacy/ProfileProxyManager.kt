@@ -312,13 +312,19 @@ object ProfileProxyManager {
         }
         pendingProxyRule = desiredRule
 
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            pendingProxyRule = null
+            onComplete?.invoke()
+            return result
+        }
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            val controller = if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                ProxyController.getInstance()
+            } else {
                 pendingProxyRule = null
                 onComplete?.invoke()
                 return result
             }
-            val controller = ProxyController.getInstance()
             if (desiredRule.isEmpty()) {
                 controller.clearProxyOverride(directExecutor) {
                     // Ignore stale callbacks from a superseded apply.
