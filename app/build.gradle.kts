@@ -148,7 +148,40 @@ android {
   }
 }
 
+// Robolectric normally downloads its android-all jar from Maven Central at
+// test runtime; a network IOException there fails every Robolectric class
+// (classMethod FAILED at MavenArtifactFetcher) — the CI flake blamed on
+// BrowserEnhancementsUnitTest. Resolve the jars as Gradle dependencies
+// (cached by CI) and run Robolectric offline against the copies.
+// Two configurations: one configuration holding two versions of the same
+// module would conflict-resolve down to a single jar.
+val robolectricAndroidAll34 by configurations.creating
+val robolectricAndroidAll36 by configurations.creating
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-dependencies")
+val copyRobolectricAndroidAll by tasks.registering(Copy::class) {
+  from(robolectricAndroidAll34)
+  from(robolectricAndroidAll36)
+  into(robolectricDepsDir)
+}
+tasks.withType<Test>().configureEach {
+  // Full exception messages in CI logs: a bare "AssertionError at X.kt:45"
+  // hid which await timed out and in what state.
+  testLogging {
+    events("failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    showCauses = true
+  }
+  dependsOn(copyRobolectricAndroidAll)
+  systemProperty("robolectric.offline", "true")
+  systemProperty(
+    "robolectric.dependency.dir",
+    robolectricDepsDir.get().asFile.absolutePath
+  )
+}
+
 dependencies {
+  robolectricAndroidAll34(libs.robolectric.android.all.sdk34)
+  robolectricAndroidAll36(libs.robolectric.android.all.sdk36)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)
