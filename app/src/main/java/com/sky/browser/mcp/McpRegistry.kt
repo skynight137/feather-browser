@@ -41,6 +41,29 @@ object McpRegistry {
         activityResumed = resumed
     }
 
+    /**
+     * True while the MCP foreground service runs. WebViews must stay
+     * alive (no onPause, timers running, faked visibility) so tools work
+     * with Sky backgrounded, like an in-app browser driven remotely.
+     * Turning it on wakes every registered tab immediately.
+     */
+    @Volatile var mcpKeepAlive: Boolean = false
+        private set
+
+    fun setMcpKeepAlive(on: Boolean) {
+        mcpKeepAlive = on
+        if (on) wakeAllTabs()
+    }
+
+    /** Resume every registered WebView + JS timers (main thread only). */
+    fun wakeAllTabs() {
+        for (tab in tabs.values) {
+            val wv = tab.webView() ?: continue
+            runCatching { wv.onResume() }
+            runCatching { wv.resumeTimers() }
+        }
+    }
+
     fun registerViewModel(viewModel: BrowserViewModel) {
         viewModelRef = WeakReference(viewModel)
     }

@@ -212,7 +212,13 @@ object McpTools {
               } catch(e) { done(JSON.stringify({__mcpError: String(e)})); }
             })();
         """.trimIndent()
-        onMain { webView.evaluateJavascript(wrapped, null) }
+        onMain {
+            // Backgrounded page: un-pause WebView + timers so JS runs now,
+            // not when Sky returns to foreground.
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            webView.evaluateJavascript(wrapped, null)
+        }
         val payload = McpJsBridge.await(requestId, JS_TIMEOUT_MS)
             ?: throw McpToolException(
                 "JavaScript evaluation timed out." +
@@ -317,7 +323,9 @@ object McpTools {
         // The LoadUrl action is a SharedFlow event: emitted before the
         // tab's container composes (background open/switch), it would be
         // lost. Activate + wait for the WebView first.
-        awaitWebView(tabId)
+        awaitWebView(tabId)?.let { wv ->
+            onMain { runCatching { wv.onResume() }; runCatching { wv.resumeTimers() } }
+        }
         onMain { vm.mcpNavigate(tabId, url) }
         return jsonResult(JSONObject().put("tabId", tabId).put("url", url))
     }
@@ -361,6 +369,8 @@ object McpTools {
         Thread.sleep(350)
         val png = try {
             onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
             var width = webView.width
             var height = webView.height
             if (width <= 0 || height <= 0) {

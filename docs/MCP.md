@@ -78,10 +78,14 @@ still gets its WebView and can be read immediately; `open_tab` waits for
 that registration and reports `loaded` plus `browserForeground`.
 `list_tabs` reports `browserForeground` and a per-tab `loaded` flag.
 Read tools activate and wait for an unloaded tab instead of failing
-instantly. Limits that remain: page timers may be paused in the
-background, so async `evaluate_js` can time out (the error says so), and
-if the activity has been destroyed entirely, tools return a clear
-"Browser UI is not open" error — relaunch Sky and retry.
+instantly. While MCP is on, keep-alive holds every tab's WebView
+un-paused (faked window visibility, JS timers resumed, partial wake
+lock) regardless of the background-play setting, and each tool call
+re-wakes its tab before evaluating JS, navigating, or drawing a
+screenshot — so async `evaluate_js` runs in the background instead of
+waiting for foreground. If the activity has been destroyed entirely,
+tools return a clear "Browser UI is not open" error — relaunch Sky
+and retry.
 
 Honest Android limits: the foreground service (persistent notification
 with a Stop action) keeps the process and WebViews alive while MCP is

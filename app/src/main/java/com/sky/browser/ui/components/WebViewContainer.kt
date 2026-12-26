@@ -395,6 +395,10 @@ private fun installDocumentStartScripts(
 }
 
 class PersistentWebView(context: Context) : WebView(context) {
+    /** Background-play setting OR MCP keep-alive: either keeps page alive. */
+    private val keepAliveInBackground: Boolean
+        get() = allowBackgroundPlayback || com.sky.browser.mcp.McpRegistry.mcpKeepAlive
+
     var allowBackgroundPlayback: Boolean = true
         set(value) {
             val wasDisabled = field
@@ -517,7 +521,7 @@ class PersistentWebView(context: Context) : WebView(context) {
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         try {
-            if (allowBackgroundPlayback) {
+            if (keepAliveInBackground) {
                 lastRealViewVisibility = visibility
                 super.onVisibilityChanged(changedView, View.VISIBLE)
             } else {
@@ -529,7 +533,7 @@ class PersistentWebView(context: Context) : WebView(context) {
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         try {
-            if (allowBackgroundPlayback) {
+            if (keepAliveInBackground) {
                 lastRealWindowVisibility = visibility
                 super.onWindowVisibilityChanged(View.VISIBLE)
             } else {
@@ -540,14 +544,14 @@ class PersistentWebView(context: Context) : WebView(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        if (allowBackgroundPlayback && w <= 0 && h <= 0 && ow > 0 && oh > 0) {
+        if (keepAliveInBackground && w <= 0 && h <= 0 && ow > 0 && oh > 0) {
             return
         }
         super.onSizeChanged(w, h, ow, oh)
     }
 
     override fun onPause() {
-        if (!allowBackgroundPlayback) {
+        if (!keepAliveInBackground) {
             try {
                 super.onPause()
             } catch (e: Throwable) { }
