@@ -142,6 +142,65 @@ object McpTools {
             .put(tool("console_log", "Recent page console messages for a tab (in-memory, recorded while MCP enabled).",
                 JSONObject().put("limit", prop("integer", "Default 50, cap 200."))
                     .put("clear", prop("boolean", "Clear after reading.")).put("tabId", tabId)))
+            .put(tool("press_key", "Press a key (Enter, Tab, Escape, ArrowDown, ...) on the focused element or a selector. Requires the evaluate_js opt-in.",
+                JSONObject().put("key", prop("string", "Key name, e.g. Enter, Tab, Escape, ArrowDown, a."))
+                    .put("selector", prop("string", "Focus this element first.")).put("tabId", tabId), listOf("key")))
+            .put(tool("hover", "Hover an element by CSS selector (mouseenter/mouseover/mousemove). Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector.")).put("tabId", tabId), listOf("selector")))
+            .put(tool("drag", "Drag from one selector/point to another selector/point (HTML5 drag events + mouse events). Requires the evaluate_js opt-in.",
+                JSONObject().put("fromSelector", prop("string", "Source CSS selector."))
+                    .put("toSelector", prop("string", "Target CSS selector."))
+                    .put("fromX", prop("integer", "Source x.")).put("fromY", prop("integer", "Source y."))
+                    .put("toX", prop("integer", "Target x.")).put("toY", prop("integer", "Target y."))
+                    .put("tabId", tabId)))
+            .put(tool("select_option", "Select a dropdown option by value, visible text, or index. Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector of <select>."))
+                    .put("value", prop("string", "Option value."))
+                    .put("text", prop("string", "Option visible text (contains)."))
+                    .put("index", prop("integer", "Option index.")).put("tabId", tabId), listOf("selector")))
+            .put(tool("set_checked", "Check or uncheck a checkbox/radio by CSS selector. Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("checked", prop("boolean", "Desired state, default true.")).put("tabId", tabId), listOf("selector")))
+            .put(tool("get_attribute", "Get an element attribute (and all attributes when name omitted).",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("name", prop("string", "Attribute name.")).put("tabId", tabId), listOf("selector")))
+            .put(tool("set_attribute", "Set or remove (value null/omitted with remove=true) an element attribute. Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("name", prop("string", "Attribute name."))
+                    .put("value", prop("string", "New value."))
+                    .put("remove", prop("boolean", "Remove the attribute.")).put("tabId", tabId), listOf("selector", "name")))
+            .put(tool("get_storage", "Read local/session storage: one key, or all keys (values capped). Requires the cookies opt-in (session data).",
+                JSONObject().put("area", prop("string", "'local' (default) or 'session'."))
+                    .put("key", prop("string", "Key; omit for all.")).put("tabId", tabId)))
+            .put(tool("set_storage", "Write a local/session storage key. Requires the cookies opt-in.",
+                JSONObject().put("area", prop("string", "'local' (default) or 'session'."))
+                    .put("key", prop("string", "Key.")).put("value", prop("string", "Value."))
+                    .put("tabId", tabId), listOf("key", "value")))
+            .put(tool("remove_storage", "Remove a local/session storage key. Requires the cookies opt-in.",
+                JSONObject().put("area", prop("string", "'local' (default) or 'session'."))
+                    .put("key", prop("string", "Key.")).put("tabId", tabId), listOf("key")))
+            .put(tool("clear_storage", "Clear all local/session storage for the tab origin. Requires the cookies opt-in.",
+                JSONObject().put("area", prop("string", "'local', 'session', or 'both' (default)."))
+                    .put("tabId", tabId)))
+            .put(tool("pdf_print", "Open the system print dialog for a tab (Save as PDF there). Needs Sky foreground for the dialog.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("reader_mode", "Extract reader-mode article text (title, byline, text, word count) without opening the reader UI.",
+                JSONObject().put("maxChars", prop("integer", "Cap, default 50000.")).put("tabId", tabId)))
+            .put(tool("translate", "Translate the tab page via Google Translate proxy (page URL is sent to Google). targetLang e.g. 'id', 'en'.",
+                JSONObject().put("targetLang", prop("string", "Target language code."))
+                    .put("sourceLang", prop("string", "Source language, default auto."))
+                    .put("tabId", tabId), listOf("targetLang")))
+            .put(tool("block_domain", "Block a domain (and subdomains) for the current profile: all requests refused.",
+                JSONObject().put("domain", prop("string", "Domain, e.g. example.com.")), listOf("domain")))
+            .put(tool("unblock_domain", "Remove a domain block for the current profile.",
+                JSONObject().put("domain", prop("string", "Domain.")), listOf("domain")))
+            .put(tool("list_blocked_domains", "List blocked domains for the current profile.", JSONObject()))
+            .put(tool("set_proxy", "Set/clear the current profile proxy (http/https/socks5 URL; blank = direct). Credentials are never echoed back.",
+                JSONObject().put("proxyUrl", prop("string", "Proxy URL, blank to clear.")), listOf("proxyUrl")))
+            .put(tool("set_user_agent", "Set/clear the current profile custom user agent (blank = profile default). WebViews recreate.",
+                JSONObject().put("userAgent", prop("string", "User agent string, blank to clear.")), listOf("userAgent")))
+            .put(tool("clear_data", "Clear cookies + site storage for one domain in the current profile.",
+                JSONObject().put("domain", prop("string", "Domain, e.g. example.com.")), listOf("domain")))
     }
 
     // ---- Execution ----
@@ -238,6 +297,26 @@ object McpTools {
         "delete_bookmark" -> deleteBookmark(args)
         "network_log" -> pageLog(args, network = true)
         "console_log" -> pageLog(args, network = false)
+        "press_key" -> pressKey(args)
+        "hover" -> hover(args)
+        "drag" -> drag(args)
+        "select_option" -> selectOption(args)
+        "set_checked" -> setChecked(args)
+        "get_attribute" -> getAttribute(args)
+        "set_attribute" -> setAttribute(args)
+        "get_storage" -> storage(args, "get")
+        "set_storage" -> storage(args, "set")
+        "remove_storage" -> storage(args, "remove")
+        "clear_storage" -> storage(args, "clear")
+        "pdf_print" -> pdfPrint(args)
+        "reader_mode" -> readerMode(args)
+        "translate" -> translate(args)
+        "block_domain" -> setDomainBlocked(args, true)
+        "unblock_domain" -> setDomainBlocked(args, false)
+        "list_blocked_domains" -> listBlockedDomains()
+        "set_proxy" -> setProxy(args)
+        "set_user_agent" -> setUserAgent(args)
+        "clear_data" -> clearData(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -1196,5 +1275,454 @@ object McpTools {
             .put("tabId", tabId)
             .put(if (network) "requests" else "messages", entries)
             .put("note", "In-memory only, recorded while MCP enabled; private tabs excluded."))
+    }
+
+    // ---- Batch 2 tools (Xi gas all) ----
+    // Same gates: interaction/config mutation = evaluate_js opt-in,
+    // storage = cookies opt-in (session data), profile config =
+    // dataProfileId scope+lock gate. MCP log via call() wrapper.
+
+    private fun selectorArg(args: JSONObject): String =
+        args.optString("selector").ifBlank { throw McpToolException("selector is required") }
+
+    private fun pressKey(args: JSONObject): JSONObject {
+        requireInteractionOptIn("press_key")
+        val tabId = resolveTabId(args)
+        val key = args.optString("key").ifBlank { throw McpToolException("key is required") }
+        if (key.length > 32) throw McpToolException("key too long")
+        val selector = args.optString("selector")
+        val result = jsJson(tabId, """
+            (function(){var el=${if (selector.isNotBlank()) "document.querySelector(${JSONObject.quote(selector)})" else "document.activeElement||document.body"};
+            if(!el)return {pressed:false,error:'element not found'};
+            el.scrollIntoView({block:'center'});if(el.focus)el.focus();
+            var k=${JSONObject.quote(key)};
+            var opts={key:k,code:k,bubbles:true,cancelable:true};
+            el.dispatchEvent(new KeyboardEvent('keydown',opts));
+            el.dispatchEvent(new KeyboardEvent('keypress',opts));
+            if(k.length===1&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA')&&!el.readOnly){
+              document.execCommand('insertText',false,k);}
+            if(k==='Enter'){var form=el.form||(el.closest?el.closest('form'):null);
+              if(form&&(el.tagName==='INPUT')){if(form.requestSubmit)form.requestSubmit();else form.submit();}}
+            el.dispatchEvent(new KeyboardEvent('keyup',opts));
+            return {pressed:true,key:k,tag:el.tagName?el.tagName.toLowerCase():null};})()
+        """.trimIndent())
+        if (!result.optBoolean("pressed")) throw McpToolException("Press failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun hover(args: JSONObject): JSONObject {
+        requireInteractionOptIn("hover")
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {hovered:false,error:'element not found'};
+            el.scrollIntoView({block:'center'});var r=el.getBoundingClientRect();
+            var opts={bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2};
+            ['mouseenter','mouseover','mousemove'].forEach(function(t){
+              el.dispatchEvent(new MouseEvent(t,opts));});
+            return {hovered:true,tag:el.tagName.toLowerCase(),
+              text:(el.innerText||'').trim().slice(0,200)};})()
+        """.trimIndent())
+        if (!result.optBoolean("hovered")) throw McpToolException("Hover failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun drag(args: JSONObject): JSONObject {
+        requireInteractionOptIn("drag")
+        val tabId = resolveTabId(args)
+        val fromSel = args.optString("fromSelector")
+        val toSel = args.optString("toSelector")
+        val hasFromPoint = args.has("fromX") && args.has("fromY")
+        val hasToPoint = args.has("toX") && args.has("toY")
+        if ((fromSel.isBlank() && !hasFromPoint) || (toSel.isBlank() && !hasToPoint)) {
+            throw McpToolException("fromSelector/fromX+fromY and toSelector/toX+toY are required")
+        }
+        val fromFind = if (fromSel.isNotBlank())
+            "document.querySelector(${JSONObject.quote(fromSel)})"
+        else "document.elementFromPoint(${args.optInt("fromX")},${args.optInt("fromY")})"
+        val toFind = if (toSel.isNotBlank())
+            "document.querySelector(${JSONObject.quote(toSel)})"
+        else "document.elementFromPoint(${args.optInt("toX")},${args.optInt("toY")})"
+        val result = jsJson(tabId, """
+            (function(){var src=$fromFind;var dst=$toFind;
+            if(!src)return {dragged:false,error:'source not found'};
+            if(!dst)return {dragged:false,error:'target not found'};
+            src.scrollIntoView({block:'center'});
+            var sr=src.getBoundingClientRect(),dr=dst.getBoundingClientRect();
+            var sx=sr.x+sr.width/2,sy=sr.y+sr.height/2,dx=dr.x+dr.width/2,dy=dr.y+dr.height/2;
+            function mouse(el,t,x,y){el.dispatchEvent(new MouseEvent(t,
+              {bubbles:true,cancelable:true,clientX:x,clientY:y,button:0}));}
+            var dt=null;try{dt=new DataTransfer();}catch(e){}
+            function dnd(el,t){var ev=new DragEvent(t,{bubbles:true,cancelable:true,
+              clientX:dx,clientY:dy});if(dt){try{Object.defineProperty(ev,'dataTransfer',
+              {value:dt});}catch(e){}}el.dispatchEvent(ev);}
+            mouse(src,'mousedown',sx,sy);
+            dnd(src,'dragstart');
+            for(var i=1;i<=5;i++){var x=sx+(dx-sx)*i/5,y=sy+(dy-sy)*i/5;
+              mouse(document.elementFromPoint(x,y)||dst,'mousemove',x,y);dnd(dst,'dragover');}
+            dnd(dst,'drop');dnd(src,'dragend');
+            mouse(dst,'mouseup',dx,dy);
+            return {dragged:true,from:src.tagName.toLowerCase(),
+              to:dst.tagName.toLowerCase()};})()
+        """.trimIndent())
+        if (!result.optBoolean("dragged")) throw McpToolException("Drag failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun selectOption(args: JSONObject): JSONObject {
+        requireInteractionOptIn("select_option")
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val value = if (args.has("value")) args.optString("value") else null
+        val text = args.optString("text")
+        val index = if (args.has("index")) args.optInt("index") else -1
+        if (value == null && text.isBlank() && index < 0) {
+            throw McpToolException("value, text, or index is required")
+        }
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {selected:false,error:'element not found'};
+            if(el.tagName!=='SELECT')return {selected:false,error:'element is not <select>'};
+            var want=${if (value != null) JSONObject.quote(value) else "null"};
+            var wantText=${JSONObject.quote(text.lowercase())};
+            var wantIndex=$index;var found=-1;
+            for(var i=0;i<el.options.length;i++){var o=el.options[i];
+              if(want!==null&&o.value===want){found=i;break;}
+              if(wantText&&(o.text||'').trim().toLowerCase().indexOf(wantText)>=0){found=i;break;}}
+            if(found<0&&wantIndex>=0&&wantIndex<el.options.length)found=wantIndex;
+            if(found<0)return {selected:false,error:'option not found',
+              options:Array.from(el.options).slice(0,50).map(function(o){
+                return {value:o.value,text:(o.text||'').trim().slice(0,100)};})};
+            el.selectedIndex=found;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+            return {selected:true,index:found,value:el.value,
+              text:(el.options[found].text||'').trim().slice(0,200)};})()
+        """.trimIndent())
+        if (!result.optBoolean("selected")) {
+            throw McpToolException("Select failed: ${result.optString("error")} ${result.optJSONArray("options") ?: ""}")
+        }
+        return jsonResult(result)
+    }
+
+    private fun setChecked(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_checked")
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val checked = args.optBoolean("checked", true)
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {done:false,error:'element not found'};
+            if(el.type!=='checkbox'&&el.type!=='radio')
+              return {done:false,error:'element is not checkbox/radio'};
+            el.scrollIntoView({block:'center'});
+            if(el.checked!==$checked)el.click();
+            if(el.checked!==$checked){el.checked=$checked;
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));}
+            return {done:true,checked:el.checked,type:el.type,
+              name:el.name||null,value:el.value||null};})()
+        """.trimIndent())
+        if (!result.optBoolean("done")) throw McpToolException("Set checked failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun getAttribute(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val name = args.optString("name")
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {found:false,error:'element not found'};
+            var name=${JSONObject.quote(name)};
+            if(name)return {found:true,tag:el.tagName.toLowerCase(),name:name,
+              value:el.getAttribute(name)};
+            var attrs={};for(var i=0;i<el.attributes.length;i++){
+              attrs[el.attributes[i].name]=String(el.attributes[i].value).slice(0,500);}
+            return {found:true,tag:el.tagName.toLowerCase(),attributes:attrs};})()
+        """.trimIndent())
+        if (!result.optBoolean("found")) throw McpToolException("Get attribute failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun setAttribute(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_attribute")
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val name = args.optString("name").ifBlank { throw McpToolException("name is required") }
+        if (!name.matches(Regex("[A-Za-z][A-Za-z0-9_.:-]*"))) {
+            throw McpToolException("Invalid attribute name: $name")
+        }
+        val remove = args.optBoolean("remove", false)
+        val value = args.optString("value")
+        if (!remove && !args.has("value")) throw McpToolException("value or remove=true is required")
+        if (value.length > 100_000) throw McpToolException("value exceeds 100000 chars.")
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {done:false,error:'element not found'};
+            if($remove)el.removeAttribute(${JSONObject.quote(name)});
+            else el.setAttribute(${JSONObject.quote(name)},${JSONObject.quote(value)});
+            return {done:true,tag:el.tagName.toLowerCase(),
+              name:${JSONObject.quote(name)},
+              value:el.getAttribute(${JSONObject.quote(name)})};})()
+        """.trimIndent())
+        if (!result.optBoolean("done")) throw McpToolException("Set attribute failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun storage(args: JSONObject, op: String): JSONObject {
+        requireCookiesOptIn()
+        val tabId = resolveTabId(args)
+        val area = args.optString("area", if (op == "clear") "both" else "local").lowercase()
+        if (area !in setOf("local", "session", "both")) {
+            throw McpToolException("area must be local, session, or both")
+        }
+        if (op != "clear" && area == "both") {
+            throw McpToolException("area both is only valid for clear_storage")
+        }
+        val key = args.optString("key")
+        if (op in setOf("set", "remove") && key.isBlank()) {
+            throw McpToolException("key is required")
+        }
+        val value = args.optString("value")
+        if (value.length > 100_000) throw McpToolException("value exceeds 100000 chars.")
+        val store = if (area == "session") "window.sessionStorage" else "window.localStorage"
+        val script = when (op) {
+            "get" -> if (key.isNotBlank()) """
+                (function(){try{var v=$store.getItem(${JSONObject.quote(key)});
+                return {ok:true,area:${JSONObject.quote(area)},key:${JSONObject.quote(key)},
+                  value:v===null?null:String(v).slice(0,100000),exists:v!==null};}
+                catch(e){return {ok:false,error:String(e)};}})()
+            """.trimIndent() else """
+                (function(){try{var out={};var s=$store;
+                for(var i=0;i<s.length&&i<200;i++){var k=s.key(i);
+                  out[k]=String(s.getItem(k)).slice(0,2000);}
+                return {ok:true,area:${JSONObject.quote(area)},count:s.length,entries:out};}
+                catch(e){return {ok:false,error:String(e)};}})()
+            """.trimIndent()
+            "set" -> """
+                (function(){try{$store.setItem(${JSONObject.quote(key)},${JSONObject.quote(value)});
+                return {ok:true,area:${JSONObject.quote(area)},key:${JSONObject.quote(key)},
+                  length:$store.length};}
+                catch(e){return {ok:false,error:String(e)};}})()
+            """.trimIndent()
+            "remove" -> """
+                (function(){try{var existed=$store.getItem(${JSONObject.quote(key)})!==null;
+                $store.removeItem(${JSONObject.quote(key)});
+                return {ok:true,area:${JSONObject.quote(area)},key:${JSONObject.quote(key)},
+                  existed:existed};}
+                catch(e){return {ok:false,error:String(e)};}})()
+            """.trimIndent()
+            else -> """
+                (function(){try{var cleared={};
+                if(${JSONObject.quote(area)}!=='session'){cleared.local=window.localStorage.length;
+                  window.localStorage.clear();}
+                if(${JSONObject.quote(area)}!=='local'){cleared.session=window.sessionStorage.length;
+                  window.sessionStorage.clear();}
+                return {ok:true,area:${JSONObject.quote(area)},cleared:cleared};}
+                catch(e){return {ok:false,error:String(e)};}})()
+            """.trimIndent()
+        }
+        val result = jsJson(tabId, script)
+        if (!result.optBoolean("ok")) throw McpToolException("Storage $op failed: ${result.optString("error")}")
+        return jsonResult(result)
+    }
+
+    private fun pdfPrint(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
+        val vm = viewModel()
+        val title = vm.currentTabs.value.firstOrNull { it.id == tabId }?.title ?: "Sky_Page"
+        val jobName = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "Sky_Page" }
+        onMain {
+            var ctx: android.content.Context? = webView.context
+            var activity: android.app.Activity? = null
+            while (ctx != null) {
+                if (ctx is android.app.Activity) { activity = ctx; break }
+                ctx = (ctx as? android.content.ContextWrapper)?.baseContext
+            }
+            val printManager = (activity ?: webView.context)
+                .getSystemService(android.content.Context.PRINT_SERVICE)
+                as? android.print.PrintManager
+                ?: throw McpToolException("Print service unavailable on this device")
+            printManager.print(
+                jobName, webView.createPrintDocumentAdapter(jobName),
+                android.print.PrintAttributes.Builder().build()
+            )
+        }
+        return jsonResult(JSONObject()
+            .put("printDialogOpened", true).put("jobName", jobName)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", "Choose Save as PDF in the system print dialog." +
+                if (McpRegistry.activityResumed) "" else " Sky is backgrounded; dialog appears when foregrounded."))
+    }
+
+    private fun readerMode(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val cap = args.optInt("maxChars", 50_000).coerceIn(1_000, 200_000)
+        val result = jsJson(tabId, """
+            (function(){try{
+            var title=(document.querySelector('h1')||{}).innerText||document.title||'';
+            var byline=(document.querySelector('.byline,.author,[rel="author"],[itemprop="author"]')||{}).innerText||'';
+            var candidates=Array.from(document.querySelectorAll(
+              'article,main,[role="main"],.post-content,.article-body,.entry-content'));
+            var article=null,best=0;
+            candidates.forEach(function(c){var len=(c.innerText||'').trim().length;
+              if(len>best){best=len;article=c;}});
+            var paragraphs=Array.from(document.querySelectorAll('p'))
+              .map(function(p){return p.innerText.trim();})
+              .filter(function(t){return t.length>25;});
+            var pText=paragraphs.join('\n\n');
+            var text=article?article.innerText:'';
+            if(pText.length>text.trim().length)text=pText;
+            if(!text||text.length<50)text=document.body?document.body.innerText:'';
+            text=text.trim().slice(0,$cap);
+            var words=text.split(/\s+/).filter(function(w){return w;}).length;
+            return {title:title.trim(),byline:byline.trim(),text:text,
+              wordCount:words,readingTimeMinutes:Math.max(1,Math.round(words/200)),
+              url:location.href};
+            }catch(e){return {title:document.title,byline:'',text:'',
+              wordCount:0,readingTimeMinutes:1,url:location.href,error:String(e)};}})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun translate(args: JSONObject): JSONObject {
+        requireInteractionOptIn("translate")
+        val tabId = resolveTabId(args)
+        val target = args.optString("targetLang").ifBlank {
+            throw McpToolException("targetLang is required")
+        }
+        val source = args.optString("sourceLang", "auto").ifBlank { "auto" }
+        val langRe = Regex("[A-Za-z]{2,3}(-[A-Za-z]{2,4})?")
+        if (!target.matches(langRe) || (source != "auto" && !source.matches(langRe))) {
+            throw McpToolException("Invalid language code (use e.g. id, en, zh-CN)")
+        }
+        val vm = viewModel()
+        val currentUrl = vm.currentTabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+        requireCookieUrl(currentUrl)
+        val translated = "https://translate.google.com/translate?sl=$source&tl=$target&u=" +
+            java.net.URLEncoder.encode(currentUrl, "UTF-8")
+        val wv = awaitWebView(tabId, 15_000)
+        val parsed = onMain { vm.mcpNavigate(tabId, translated, directLoad = wv != null) }
+        if (wv != null && parsed.isNotBlank()) {
+            onMain {
+                runCatching { wv.onResume() }
+                runCatching { wv.resumeTimers() }
+                wv.loadUrl(parsed)
+            }
+        }
+        return jsonResult(JSONObject()
+            .put("tabId", tabId).put("targetLang", target).put("sourceLang", source)
+            .put("domain", McpLog.domainOf(currentUrl))
+            .put("loaded", wv != null)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", "Page URL sent to Google Translate."))
+    }
+
+    private fun domainArg(args: JSONObject): String {
+        val raw = args.optString("domain").ifBlank { throw McpToolException("domain is required") }
+        return com.sky.browser.privacy.BlockedDomains.normalize(raw)
+            ?: throw McpToolException("Invalid domain: $raw")
+    }
+
+    private fun setDomainBlocked(args: JSONObject, blocked: Boolean): JSONObject {
+        val profileId = dataProfileId()
+        val domain = domainArg(args)
+        val domains = com.sky.browser.privacy.BlockedDomains.setBlocked(profileId, domain, blocked)
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("domain", domain)
+            .put("blocked", blocked)
+            .put("blockedDomains", JSONArray(domains.sorted())))
+    }
+
+    private fun listBlockedDomains(): JSONObject {
+        val profileId = dataProfileId()
+        return jsonResult(JSONObject()
+            .put("profileId", profileId)
+            .put("blockedDomains", JSONArray(
+                com.sky.browser.privacy.BlockedDomains.list(profileId).sorted())))
+    }
+
+    private fun currentProfile(): com.sky.browser.data.model.BrowserProfile {
+        val profileId = dataProfileId()
+        return viewModel().profiles.value.firstOrNull { it.id == profileId }
+            ?: throw McpToolException("Current profile not found: $profileId")
+    }
+
+    private fun setProxy(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_proxy")
+        if (!args.has("proxyUrl")) throw McpToolException("proxyUrl is required (blank = direct)")
+        val proxyUrl = args.optString("proxyUrl").trim()
+        if (proxyUrl.isNotBlank() &&
+            com.sky.browser.privacy.ProfileProxyManager.parseProxyUrl(proxyUrl) == null
+        ) {
+            // Never echo the raw value: it may carry credentials.
+            throw McpToolException("Invalid proxy URL (use http/https/socks5://host:port).")
+        }
+        val profile = currentProfile()
+        val vm = viewModel()
+        onMain { vm.updateProfile(profile.copy(proxyUrl = proxyUrl)) }
+        val parsed = com.sky.browser.privacy.ProfileProxyManager.parseProxyUrl(proxyUrl)
+        return jsonResult(JSONObject()
+            .put("profileId", profile.id)
+            .put("proxy", if (parsed == null) JSONObject.NULL else
+                "${parsed.scheme}://${parsed.host}:${parsed.port}")
+            .put("direct", parsed == null)
+            .put("note", "Applied to current profile; WebViews recreate."))
+    }
+
+    private fun setUserAgent(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_user_agent")
+        if (!args.has("userAgent")) throw McpToolException("userAgent is required (blank = default)")
+        val ua = com.sky.browser.browser.sanitizeUserAgent(args.optString("userAgent"))
+        val profile = currentProfile()
+        val vm = viewModel()
+        onMain { vm.updateProfile(profile.copy(customUserAgent = ua)) }
+        return jsonResult(JSONObject()
+            .put("profileId", profile.id)
+            .put("userAgent", ua.ifBlank { JSONObject.NULL })
+            .put("custom", ua.isNotBlank())
+            .put("note", "WebViews recreate with the new identity."))
+    }
+
+    private fun clearData(args: JSONObject): JSONObject {
+        requireInteractionOptIn("clear_data")
+        val profileId = dataProfileId()
+        val domain = domainArg(args)
+        val vm = viewModel()
+        var cookiesRemoved = 0
+        onMain {
+            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            for (scheme in listOf("https", "http")) {
+                for (host in listOf(domain, "www.$domain")) {
+                    val url = "$scheme://$host/"
+                    val header = manager.getCookie(url) ?: continue
+                    for (cookie in UserScriptCookies.parseCookieHeader(header)) {
+                        manager.setCookie(url,
+                            "${cookie.name}=; Max-Age=0; Path=/; Domain=$domain")
+                        manager.setCookie(url,
+                            "${cookie.name}=; Max-Age=0; Path=/")
+                        cookiesRemoved++
+                    }
+                }
+            }
+            manager.flush()
+            // Site storage (localStorage/IndexedDB) for both origins.
+            runCatching {
+                val storage = android.webkit.WebStorage.getInstance()
+                storage.deleteOrigin("https://$domain")
+                storage.deleteOrigin("http://$domain")
+                storage.deleteOrigin("https://www.$domain")
+                storage.deleteOrigin("http://www.$domain")
+            }
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("domain", domain)
+            .put("cookiesRemoved", cookiesRemoved)
+            .put("siteStorageCleared", true)
+            .put("note", "Reload tabs on this domain to see the effect."))
     }
 }
