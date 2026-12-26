@@ -1673,13 +1673,19 @@ fun WebViewContainer(
                                         com.sky.browser.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
                                     }
 
-                                if (ContentBlocker.shouldBlock(
+                                val blocked = ContentBlocker.shouldBlock(
                                         uri,
                                         currentAdBlockEnabled,
                                         isWhitelisted,
                                         isForMainFrame = request.isForMainFrame
                                     )
-                                ) {
+                                if (!isPrivate) {
+                                    com.sky.browser.mcp.McpPageLog.recordNetwork(
+                                        tabId, request.method ?: "GET", uri.toString(),
+                                        request.isForMainFrame, blocked
+                                    )
+                                }
+                                if (blocked) {
                                     ContentBlocker.recordBlockForTab(tabId)
                                     return ContentBlocker.createEmptyResponse(uri)
                                 }
@@ -2454,6 +2460,21 @@ fun WebViewContainer(
                                     result?.cancel()
                                 }
                                 return true
+                            }
+
+                            override fun onConsoleMessage(
+                                consoleMessage: android.webkit.ConsoleMessage?
+                            ): Boolean {
+                                if (!isPrivate && consoleMessage != null) {
+                                    com.sky.browser.mcp.McpPageLog.recordConsole(
+                                        tabId,
+                                        consoleMessage.messageLevel()?.name ?: "LOG",
+                                        consoleMessage.message() ?: "",
+                                        consoleMessage.sourceId(),
+                                        consoleMessage.lineNumber()
+                                    )
+                                }
+                                return super.onConsoleMessage(consoleMessage)
                             }
 
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
