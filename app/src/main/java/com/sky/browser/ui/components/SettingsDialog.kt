@@ -934,6 +934,8 @@ fun SettingsScreen(
             // Section: MCP SERVER — separate LazyColumn items (intro /
             // pairing / opt-ins / scope / audit) so no single multi-screen
             // item is prefetched/remeasured on the scroll path.
+            keepRunForegroundItems()
+
             mcpSettingsItems(mcpHolder, mcpHolder.state.value.enabled)
 
             // Section: DIAGNOSTICS (freeze hunt: export, send file back)
@@ -1071,7 +1073,7 @@ fun SettingsScreen(
  * Elevated Settings Card Container with solid surface, crisp borders, and soft ambient shadow for pristine light mode distinction.
  */
 @Composable
-private fun GlassySettingsCard(
+internal fun GlassySettingsCard(
     title: String,
     icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit

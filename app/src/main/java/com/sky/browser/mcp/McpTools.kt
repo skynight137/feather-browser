@@ -379,11 +379,25 @@ object McpTools {
 
     private fun screenshot(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
-        // Keep-run-Foreground: the periodic loop keeps a fresh offscreen
+        // Wait for the page to finish loading before capturing: a
+        // screenshot taken mid-load is blank even with Keep run
+        // Foreground rendering. Bounded wait, then capture anyway.
+        run {
+            val deadline = System.currentTimeMillis() + 6_000
+            while (System.currentTimeMillis() < deadline) {
+                val progress = runCatching {
+                    onMain { McpRegistry.tab(tabId)?.webView()?.progress ?: 100 }
+                }.getOrDefault(100)
+                if (progress >= 100) break
+                Thread.sleep(250)
+            }
+            Thread.sleep(400) // render settle after load finish
+        }
+        // Keep run Foreground (independent feature): its loop keeps a fresh
         // render of the active tab (static pages included); return that
         // same render instead of drawing a cold backgrounded WebView.
-        if (McpSettings.state.value.keepRunForeground) {
-            val cached = McpRender.cached(tabId)
+        if (com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) {
+            val cached = com.sky.browser.foreground.PageRender.cached(tabId)
             if (cached != null) {
                 val out = ByteArrayOutputStream()
                 cached.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -496,7 +510,7 @@ object McpTools {
             // tool error, never take the app down with it.
             throw McpToolException("Screenshot failed: ${t.message}" + backgroundNote())
         }
-        if (!McpSettings.state.value.keepRunForeground) {
+        if (!com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) {
             runCatching { onMain { webView.setLayerType(prevLayer, null); webView.invalidate() } }
         }
         if (png.size > MAX_SCREENSHOT_BYTES) throw McpToolException("Screenshot exceeds size cap.")

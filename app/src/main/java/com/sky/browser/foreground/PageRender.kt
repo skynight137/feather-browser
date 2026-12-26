@@ -1,4 +1,4 @@
-package com.sky.browser.mcp
+package com.sky.browser.foreground
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,8 +9,8 @@ import androidx.core.graphics.createBitmap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Offscreen page render shared by the MCP screenshot tool and the
- * "Keep run Foreground" notification preview.
+ * Offscreen page render for Keep run Foreground (its own feature,
+ * independent of MCP); the MCP screenshot tool reuses it when on.
  *
  * A hardware-accelerated WebView with no window (app backgrounded)
  * composites nothing into a software canvas, so a one-shot draw() of a
@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * All functions here must run on the main thread.
  */
-object McpRender {
+object PageRender {
 
     /** Latest non-blank render per tab, from the periodic loop. */
     private class Cached(val bitmap: Bitmap, val atMs: Long)

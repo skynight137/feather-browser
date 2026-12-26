@@ -397,7 +397,7 @@ private fun installDocumentStartScripts(
 class PersistentWebView(context: Context) : WebView(context) {
     /** Background-play setting OR MCP keep-alive: either keeps page alive. */
     private val keepAliveInBackground: Boolean
-        get() = allowBackgroundPlayback || com.sky.browser.mcp.McpRegistry.mcpKeepAlive
+        get() = allowBackgroundPlayback || com.sky.browser.mcp.McpRegistry.keepAliveInBackground
 
     var allowBackgroundPlayback: Boolean = true
         set(value) {

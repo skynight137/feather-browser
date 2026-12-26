@@ -55,6 +55,23 @@ object McpRegistry {
         if (on) wakeAllTabs()
     }
 
+    /**
+     * True while Keep run Foreground (its own feature, independent of
+     * MCP) runs: WebViews stay alive backgrounded for the notification
+     * page preview.
+     */
+    @Volatile var foregroundKeepAlive: Boolean = false
+        private set
+
+    fun setForegroundKeepAlive(on: Boolean) {
+        foregroundKeepAlive = on
+        if (on) wakeAllTabs()
+    }
+
+    /** Either background-keep-alive feature is holding WebViews awake. */
+    val keepAliveInBackground: Boolean
+        get() = mcpKeepAlive || foregroundKeepAlive
+
     /** Resume every registered WebView + JS timers (main thread only). */
     fun wakeAllTabs() {
         for (tab in tabs.values) {

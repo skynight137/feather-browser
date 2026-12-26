@@ -252,17 +252,6 @@ private fun McpOptInsCard(holder: McpSettingsHolder) {
             onChange = { McpSettings.setAllowCookies(it) }
         )
         ToggleRow(
-            title = "Keep run Foreground",
-            subtitle = "Render the active page live in the MCP notification while backgrounded " +
-                "(like an in-app browser preview). Screenshot uses the same render. " +
-                "Off = MCP runs normally with no notification render. Uses more battery.",
-            checked = state.keepRunForeground,
-            onChange = {
-                McpSettings.setKeepRunForeground(it)
-                McpService.refresh(holder.context)
-            }
-        )
-        ToggleRow(
             title = "Allow private tabs",
             subtitle = "Off = private tabs and the private profile are invisible to MCP.",
             checked = state.allowPrivateTabs,
