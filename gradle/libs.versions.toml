@@ -18,7 +18,7 @@ core = "1.6.1"
 kotlinxCoroutinesAndroid = "1.10.2"
 kotlinxCoroutinesCore = "1.10.2"
 webkit = "1.12.1"
-media = "1.7.0"
+media = "1.8.0"
 robolectric = "4.16.1"
 roborazzi = "1.59.0"
 
