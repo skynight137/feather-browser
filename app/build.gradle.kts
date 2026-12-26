@@ -153,10 +153,14 @@ android {
 // (classMethod FAILED at MavenArtifactFetcher) — the CI flake blamed on
 // BrowserEnhancementsUnitTest. Resolve the jars as Gradle dependencies
 // (cached by CI) and run Robolectric offline against the copies.
-val robolectricAndroidAll by configurations.creating
+// Two configurations: one configuration holding two versions of the same
+// module would conflict-resolve down to a single jar.
+val robolectricAndroidAll34 by configurations.creating
+val robolectricAndroidAll36 by configurations.creating
 val robolectricDepsDir = layout.buildDirectory.dir("robolectric-dependencies")
 val copyRobolectricAndroidAll by tasks.registering(Copy::class) {
-  from(robolectricAndroidAll)
+  from(robolectricAndroidAll34)
+  from(robolectricAndroidAll36)
   into(robolectricDepsDir)
 }
 tasks.withType<Test>().configureEach {
@@ -169,8 +173,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-  robolectricAndroidAll(libs.robolectric.android.all.sdk34)
-  robolectricAndroidAll(libs.robolectric.android.all.sdk36)
+  robolectricAndroidAll34(libs.robolectric.android.all.sdk34)
+  robolectricAndroidAll36(libs.robolectric.android.all.sdk36)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)
