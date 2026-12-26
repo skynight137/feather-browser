@@ -77,7 +77,7 @@ if (requestedReleaseBuild) {
 
 android {
   namespace = "com.sky.browser"
-  compileSdk = 37
+  compileSdk { version = release(37) { minorApiLevel = 1 } }
 
   // Env (CI) or -P system property (F-Droid recipe gradleprops, which
   // cannot set env): deterministic version for fdroid builds.
