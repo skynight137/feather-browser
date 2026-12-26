@@ -87,7 +87,7 @@ jobs:
             "${APP_VERSION_CODE}" "${APP_VERSION_NAME}" "${SHA}" > update.json
           cat update.json
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Sky-Browser-dev
           path: dev-assets/*
