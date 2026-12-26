@@ -1368,44 +1368,15 @@ fun WebViewContainer(
                                 handler: SslErrorHandler?,
                                 error: SslError?
                             ) {
-                                val activity = context.findActivity()
-                                val failingUrl = error?.url ?: view?.url ?: ""
-                                if (activity == null || activity.isFinishing || activity.isDestroyed) {
-                                    handler?.cancel()
-                                    return
-                                }
-                                val host = try { failingUrl.toUri().host ?: failingUrl } catch (e: Exception) { failingUrl }
-                                val reason = when (error?.primaryError) {
-                                    SslError.SSL_EXPIRED -> "The certificate has expired."
-                                    SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
-                                    SslError.SSL_NOTYETVALID -> "The certificate is not yet valid."
-                                    SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted."
-                                    SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
-                                    SslError.SSL_INVALID -> "The certificate is invalid."
-                                    else -> "The certificate could not be verified."
-                                }
-                                try {
-                                    android.app.AlertDialog.Builder(activity)
-                                        .setTitle("Secure Connection Failed")
-                                        .setMessage("$reason\n\n$host\n\nProceeding may expose your data to interception.")
-                                        .setPositiveButton("Proceed") { _, _ -> handler?.proceed() }
-                                        .setNegativeButton("Cancel") { _, _ ->
-                                            handler?.cancel()
-                                            val customHtml = ErrorPageHtml.buildErrorPage(
-                                                failingUrl = failingUrl,
-                                                errorCode = -11,
-                                                description = "ERR_SSL_PROTOCOL_ERROR",
-                                                isDarkTheme = effectiveDark,
-                                                searchQueryUrl = currentSearchEngine.searchUrl
-                                            )
-                                            view?.loadDataWithBaseURL(failingUrl, customHtml, "text/html", "UTF-8", null)
-                                            viewModel.onPageLoadError(tabId, failingUrl)
-                                        }
-                                        .setOnCancelListener { handler?.cancel() }
-                                        .show()
-                                } catch (e: Throwable) {
-                                    handler?.cancel()
-                                }
+                                showSslErrorDialog(
+                                    context = context,
+                                    view = view,
+                                    handler = handler,
+                                    error = error,
+                                    isDarkTheme = effectiveDark,
+                                    searchQueryUrl = currentSearchEngine.searchUrl,
+                                    onLoadError = { viewModel.onPageLoadError(tabId, it) }
+                                )
                             }
 
                             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
@@ -1896,6 +1867,22 @@ fun WebViewContainer(
                                         )
                                     } catch (e: Exception) { }
                                 }
+                            }
+
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                showSslErrorDialog(
+                                    context = context,
+                                    view = view,
+                                    handler = handler,
+                                    error = error,
+                                    isDarkTheme = effectiveDark,
+                                    searchQueryUrl = currentSearchEngine.searchUrl,
+                                    onLoadError = { viewModel.onPageLoadError(tabId, it) }
+                                )
                             }
 
                             override fun onReceivedError(
@@ -2598,6 +2585,61 @@ fun WebViewContainer(
                 )
             }
         }
+    }
+}
+
+/**
+ * Chrome-style SSL interstitial: the page is NOT loaded until the user taps
+ * Proceed (handler.proceed()); Back/Cancel cancels the load and shows the
+ * secure-connection error page. WebView has no built-in dialog for this —
+ * without onReceivedSslError the load just fails with no way through.
+ */
+private fun showSslErrorDialog(
+    context: Context,
+    view: WebView?,
+    handler: SslErrorHandler?,
+    error: SslError?,
+    isDarkTheme: Boolean,
+    searchQueryUrl: String,
+    onLoadError: (String) -> Unit
+) {
+    val activity = context.findActivity()
+    val failingUrl = error?.url ?: view?.url ?: ""
+    if (activity == null || activity.isFinishing || activity.isDestroyed) {
+        handler?.cancel()
+        return
+    }
+    val host = try { failingUrl.toUri().host ?: failingUrl } catch (e: Exception) { failingUrl }
+    val reason = when (error?.primaryError) {
+        SslError.SSL_EXPIRED -> "The certificate has expired."
+        SslError.SSL_IDMISMATCH -> "The certificate does not match the site name."
+        SslError.SSL_NOTYETVALID -> "The certificate is not yet valid."
+        SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted."
+        SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
+        SslError.SSL_INVALID -> "The certificate is invalid."
+        else -> "The certificate could not be verified."
+    }
+    try {
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Secure Connection Failed")
+            .setMessage("$reason\n\n$host\n\nProceeding may expose your data to interception.")
+            .setPositiveButton("Proceed") { _, _ -> handler?.proceed() }
+            .setNegativeButton("Back") { _, _ ->
+                handler?.cancel()
+                val customHtml = ErrorPageHtml.buildErrorPage(
+                    failingUrl = failingUrl,
+                    errorCode = -11,
+                    description = "ERR_SSL_PROTOCOL_ERROR",
+                    isDarkTheme = isDarkTheme,
+                    searchQueryUrl = searchQueryUrl
+                )
+                view?.loadDataWithBaseURL(failingUrl, customHtml, "text/html", "UTF-8", null)
+                onLoadError(failingUrl)
+            }
+            .setOnCancelListener { handler?.cancel() }
+            .show()
+    } catch (e: Throwable) {
+        handler?.cancel()
     }
 }
 
