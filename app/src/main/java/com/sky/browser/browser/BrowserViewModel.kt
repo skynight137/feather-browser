@@ -2833,6 +2833,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** MCP add_bookmark: current profile only, no toast spam. */
+    fun mcpAddBookmark(url: String, title: String) {
+        viewModelScope.launch {
+            repository.addBookmark(_currentProfileId.value, title.ifBlank { url }, url)
+        }
+    }
+
     /** True when [profileId] needs device auth and is not unlocked. MCP never bypasses it. */
     fun mcpProfileLocked(profileId: String): Boolean = isProfileLocked(profileId)
 

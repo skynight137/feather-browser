@@ -20,7 +20,12 @@ class McpUnitTest {
             listOf(
                 "list_tabs", "open_tab", "close_tab", "navigate", "reload", "back", "forward",
                 "get_page_text", "get_html", "screenshot", "evaluate_js",
-                "list_profiles", "switch_profile", "get_cookies", "set_cookies"
+                "list_profiles", "switch_profile", "get_cookies", "set_cookies",
+                "activate_tab", "click", "type_text", "scroll", "wait_for",
+                "query_selector", "find_in_page", "download", "list_downloads",
+                "upload_file", "list_history", "delete_history",
+                "list_bookmarks", "add_bookmark", "delete_bookmark",
+                "network_log", "console_log"
             ),
             names
         )
@@ -157,6 +162,21 @@ class McpUnitTest {
         val back = McpLog.entriesFromJson(json).single()
         assertEquals(entry, back)
         assertTrue(entry.toLine().contains("screenshot FAIL 42ms bg google.com"))
+    }
+
+    @Test
+    fun pageLogStripsQueryAndCaps() {
+        assertEquals(
+            "https://example.com/a",
+            McpPageLog.stripQuery("https://example.com/a?token=secret#frag")
+        )
+        McpPageLog.clear("tab-test")
+        // Recording is gated on MCP enabled; disabled by default in tests,
+        // so buffers stay empty and never leak page activity.
+        McpPageLog.recordNetwork("tab-test", "GET", "https://example.com/?q=1", true, false)
+        McpPageLog.recordConsole("tab-test", "ERROR", "boom", "https://example.com/x", 3)
+        assertEquals(0, McpPageLog.networkJson("tab-test", 10).length())
+        assertEquals(0, McpPageLog.consoleJson("tab-test", 10).length())
     }
 
     @Test

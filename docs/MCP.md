@@ -41,9 +41,19 @@ and token.
 
 ## Tools
 
-`list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`, `forward`,
-`get_page_text`, `get_html`, `screenshot` (PNG, downscaled, size-capped),
-`evaluate_js`, `list_profiles`, `switch_profile`, `get_cookies`, `set_cookies`.
+32 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+`forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
+size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
+`get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
+`wait_for`, `query_selector`, `find_in_page`, `download`, `list_downloads`,
+`upload_file`, `list_history`, `delete_history`, `list_bookmarks`,
+`add_bookmark`, `delete_bookmark`, `network_log`, `console_log`.
+
+Interaction tools (`click`, `type_text`, `upload_file`) can mutate/submit
+pages, so they share the `evaluate_js` opt-in. History/bookmark/download
+tools are current-profile only (scope + lock gated, private mode excluded).
+`network_log`/`console_log` are in-memory per tab, recorded only while MCP
+is enabled, never for private tabs; network URLs have query strings stripped.
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not
@@ -54,7 +64,8 @@ expose attributes — domain/path/secure/HttpOnly/SameSite/expiry come back
 
 - **Token holder = session holder.** Anyone with the token controls scoped
   profiles. Treat it like a password; regenerate if leaked.
-- `evaluate_js` and cookie tools are **separate opt-ins**, off by default.
+- `evaluate_js` (plus interaction tools) and cookie tools are **separate
+  opt-ins**, off by default.
 - **Per-profile scope**: unchecked profiles are invisible to MCP.
 - Private tabs/profile excluded unless explicitly opted in.
 - Device-auth locked profiles stay locked; MCP never bypasses the lock
