@@ -51,9 +51,14 @@ class BrowserEnhancementsUnitTest {
         // initial load cannot resurrect tabs after the clear.
         awaitCondition("profiles loaded") { vm.profiles.value.isNotEmpty() }
         vm.closeAllTabs()
-        // Close-all leaves one fresh home tab.
+        // Close-all leaves one fresh home tab. Also wait until it is the
+        // active tab: the Room Flow can emit the inserted tab before
+        // createNewTab's activateTab runs, and navigating in that window
+        // makes navigateTo mint a phantom tab id that is never persisted
+        // (the intermittent 30s await timeout in the reopen test).
         awaitCondition("tabs cleared") {
-            vm.currentTabs.value.size == 1 && vm.currentTabs.value.first().url.isBlank()
+            vm.currentTabs.value.size == 1 && vm.currentTabs.value.first().url.isBlank() &&
+                vm.activeTabId.value == vm.currentTabs.value.first().id
         }
     }
 
