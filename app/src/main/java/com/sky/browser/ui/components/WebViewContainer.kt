@@ -1459,7 +1459,9 @@ fun WebViewContainer(
                             viewModel.onWebScroll(deltaY, scrollY)
                             // Keep run Foreground preview must follow
                             // scroll (throttled inside poke, no-op OFF).
-                            com.sky.browser.foreground.KeepRunForegroundService.poke(ctx)
+                            if (!com.sky.browser.foreground.PageRender.suppressScrollPoke) {
+                                com.sky.browser.foreground.KeepRunForegroundService.poke(ctx)
+                            }
                         }
                         addJavascriptInterface(
                             SkyMediaBridge(
