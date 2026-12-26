@@ -60,21 +60,29 @@ class KeepRunForegroundService : Service() {
 
     /** Returns delay until next tick. */
     private fun renderActiveTab(): Long {
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm != null && !pm.isInteractive) return SCREEN_OFF_INTERVAL_MS
+        // Optimization must never pause the render chain while ON
+        // (Xi diagnosis): notification preview and MCP screenshot are
+        // the same chain — when rendering pauses, both go blank.
+        // No screen-off pause, no signature dedup skip.
         val vm = McpRegistry.viewModel() ?: return IDLE_INTERVAL_MS
         val tabId = vm.activeTabId.value
         if (tabId.isBlank()) return IDLE_INTERVAL_MS
         val entry = McpRegistry.tab(tabId) ?: return IDLE_INTERVAL_MS
         if (entry.isPrivate) return IDLE_INTERVAL_MS
         val webView = entry.webView() ?: return IDLE_INTERVAL_MS
-        if (webView.progress in 1..99) return LOADING_INTERVAL_MS
+        // No progress gate: background navigations on a real device can
+        // stall progress below 100 indefinitely (throttled subresources),
+        // which starved this loop forever — notification never rendered,
+        // cache never filled, screenshot cold-drew blank. PageRender
+        // already refuses blank frames, so rendering a partial page is
+        // safe and strictly better than rendering nothing.
         val signature = "$tabId|${webView.url}|${webView.title}|${webView.scrollY}"
         val now = System.currentTimeMillis()
-        if (signature == lastSignature && now - lastRenderAtMs < HEARTBEAT_MS) {
-            return IDLE_INTERVAL_MS
-        }
-        val bitmap = PageRender.render(webView, tabId, maxWidth = 640) ?: return IDLE_INTERVAL_MS
+        // Until the first good frame for this signature lands, retry
+        // fast: a backgrounded hardware WebView may need several
+        // invalidate/draw cycles before Chromium replays its display
+        // list into the software canvas.
+        val bitmap = PageRender.render(webView, tabId, maxWidth = 640) ?: return RETRY_INTERVAL_MS
         lastSignature = signature
         lastRenderAtMs = now
         // Notification gets a downscaled copy: BigPicture at full
@@ -101,6 +109,26 @@ class KeepRunForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RENDER && KeepRunForegroundSettings.enabled.value) {
+            // Poke from MainActivity.onPause/onStop: grab the frame
+            // while the window/compositor is still alive, before
+            // backgrounding pauses it. Force past signature dedup.
+            lastSignature = null
+            // startForegroundService contract: must call startForeground
+            // promptly even on the poke path (service may not be running).
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            McpRegistry.setForegroundKeepAlive(true)
+            acquireWakeLock()
+            loopRunning = true
+            handler.removeCallbacks(renderTick)
+            handler.post(renderTick)
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP || !KeepRunForegroundSettings.enabled.value) {
             KeepRunForegroundSettings.setEnabled(false)
             stopSelfClean()
@@ -211,17 +239,28 @@ class KeepRunForegroundService : Service() {
         private const val CHANNEL_ID = "keep_run_foreground"
         private const val NOTIFICATION_ID = 8766
         const val ACTION_STOP = "com.sky.browser.foreground.STOP"
-        private const val MIN_INTERVAL_MS = 5_000L
+        const val ACTION_RENDER = "com.sky.browser.foreground.RENDER"
+        private const val MIN_INTERVAL_MS = 3_000L
         private const val IDLE_INTERVAL_MS = 5_000L
-        private const val LOADING_INTERVAL_MS = 3_000L
-        private const val SCREEN_OFF_INTERVAL_MS = 15_000L
-        private const val HEARTBEAT_MS = 15_000L
+        private const val RETRY_INTERVAL_MS = 2_000L
         private const val NOTIFICATION_MAX_WIDTH = 480
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
                 context, Intent(context, KeepRunForegroundService::class.java)
             )
+        }
+
+        /** Immediate render poke (app backgrounding); no-op when OFF. */
+        fun poke(context: Context) {
+            KeepRunForegroundSettings.init(context)
+            if (!KeepRunForegroundSettings.enabled.value) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, KeepRunForegroundService::class.java).setAction(ACTION_RENDER)
+                )
+            }
         }
 
         fun stop(context: Context) {

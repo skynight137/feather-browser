@@ -28,7 +28,9 @@ object PageRender {
     private class Cached(val bitmap: Bitmap, val atMs: Long)
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    fun cached(tabId: String, maxAgeMs: Long = 5_000): Bitmap? {
+    // Max age must exceed the render heartbeat (15s) or screenshot
+    // almost always finds the cache expired and cold-draws blank.
+    fun cached(tabId: String, maxAgeMs: Long = 20_000): Bitmap? {
         val entry = cache[tabId] ?: return null
         if (System.currentTimeMillis() - entry.atMs > maxAgeMs) return null
         if (entry.bitmap.isRecycled) return null
@@ -81,17 +83,20 @@ object PageRender {
             var height = webView.height
             if (width <= 0 || height <= 0) {
                 val metrics = webView.resources.displayMetrics
-                val w = metrics.widthPixels.coerceAtLeast(1)
-                val h = metrics.heightPixels.coerceAtLeast(1)
-                webView.measure(
-                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
-                )
-                webView.layout(0, 0, w, h)
-                width = webView.width
-                height = webView.height
+                width = metrics.widthPixels.coerceAtLeast(1)
+                height = metrics.heightPixels.coerceAtLeast(1)
             }
             if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return null
+            // Force a layout pass even when sized: an attached but
+            // backgrounded WebView gets no vsync/window traversal, so
+            // invalidate() alone never regenerates the display list on
+            // a real GPU device (emulator software rendering hides
+            // this). measure/layout + invalidate makes Chromium replay.
+            webView.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            webView.layout(0, 0, width, height)
             webView.invalidate()
             val scale = minOf(1f, maxWidth.toFloat() / width)
             val bitmap = createBitmap(

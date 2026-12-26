@@ -113,6 +113,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         com.sky.browser.mcp.McpRegistry.setActivityResumed(false)
+        // Capture the page frame while the window/compositor is still
+        // alive; after backgrounding Chromium pauses it and offscreen
+        // draws come back blank on real devices.
+        com.sky.browser.foreground.KeepRunForegroundService.poke(this)
         super.onPause()
     }
 
