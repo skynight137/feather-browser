@@ -1,5 +1,6 @@
 package com.sky.browser
 
+import com.sky.browser.ui.components.settingsCategoryChildrenVisible
 import com.sky.browser.ui.components.settingsQueryMatches
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +23,14 @@ class SettingsSearchUnitTest {
         assertTrue(settingsQueryMatches("MCP", mcp))
         assertTrue(settingsQueryMatches("cook", privacy))
         assertFalse(settingsQueryMatches("mcp", privacy))
+    }
+
+    @Test
+    fun categoryChildren_collapsedByDefault_searchForcesOpen() {
+        assertFalse(settingsCategoryChildrenVisible(expanded = false, searching = false))
+        assertTrue(settingsCategoryChildrenVisible(expanded = true, searching = false))
+        assertTrue(settingsCategoryChildrenVisible(expanded = false, searching = true))
+        assertTrue(settingsCategoryChildrenVisible(expanded = true, searching = true))
     }
 
     @Test
