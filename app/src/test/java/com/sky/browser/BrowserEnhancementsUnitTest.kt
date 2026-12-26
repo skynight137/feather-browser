@@ -32,7 +32,12 @@ class BrowserEnhancementsUnitTest {
      * Poll the observable state (idling main between checks so resumed
      * coroutines can run) until it holds or the timeout expires.
      */
-    private fun awaitCondition(description: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
+    private fun awaitCondition(
+        description: String,
+        timeoutMs: Long = 30_000,
+        state: () -> String = { "" },
+        condition: () -> Boolean
+    ) {
         // nanoTime: Robolectric's idle() advances the shadow wall clock, which
         // would burn a currentTimeMillis deadline in a few iterations.
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
@@ -42,8 +47,18 @@ class BrowserEnhancementsUnitTest {
             Thread.sleep(10)
         }
         shadowOf(Looper.getMainLooper()).idle()
-        println("AWAIT TIMEOUT: $description"); assertTrue("Timed out waiting for: $description", condition())
+        // State in the message: Gradle's CI log shows the assertion message
+        // only with full exception format, and captured stdout is not shown.
+        assertTrue(
+            "Timed out waiting for: $description; state: ${state()}",
+            condition()
+        )
     }
+
+    private fun vmState(vm: BrowserViewModel): String =
+        "activeId=${vm.activeTabId.value} activeUrl=${vm.activeTabState.value?.url} " +
+            "tabs=${vm.currentTabs.value.map { it.id.take(8) to it.url }} " +
+            "closed=${vm.recentlyClosedTabs.value.map { it.url }}"
 
     /** Isolate a ViewModel test from tabs persisted by earlier tests. */
     private fun clearTabs(vm: BrowserViewModel) {
@@ -56,7 +71,7 @@ class BrowserEnhancementsUnitTest {
         // createNewTab's activateTab runs, and navigating in that window
         // makes navigateTo mint a phantom tab id that is never persisted
         // (the intermittent 30s await timeout in the reopen test).
-        awaitCondition("tabs cleared") {
+        awaitCondition("tabs cleared", state = { vmState(vm) }) {
             vm.currentTabs.value.size == 1 && vm.currentTabs.value.first().url.isBlank() &&
                 vm.activeTabId.value == vm.currentTabs.value.first().id
         }
@@ -209,17 +224,17 @@ class BrowserEnhancementsUnitTest {
         val openedTabId = vm.activeTabId.value
         assertTrue(openedTabId.isNotBlank())
         // closeTab looks the tab up in the persisted tab list.
-        awaitCondition("navigated tab persisted") {
+        awaitCondition("navigated tab persisted", state = { vmState(vm) }) {
             vm.currentTabs.value.any { it.id == openedTabId && it.url == "https://example.com/article?id=7" }
         }
 
         vm.closeTab(openedTabId)
-        awaitCondition("closed tab offered for undo") {
+        awaitCondition("closed tab offered for undo", state = { vmState(vm) }) {
             vm.recentlyClosedTabs.value.any { it.url == "https://example.com/article?id=7" }
         }
 
         vm.reopenLastClosedTab()
-        awaitCondition("closed tab reopened") {
+        awaitCondition("closed tab reopened", state = { vmState(vm) }) {
             vm.activeTabState.value?.url == "https://example.com/article?id=7" &&
                 vm.activeTabId.value.isNotBlank() && vm.activeTabId.value != openedTabId
         }

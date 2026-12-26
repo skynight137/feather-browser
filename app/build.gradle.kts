@@ -164,6 +164,13 @@ val copyRobolectricAndroidAll by tasks.registering(Copy::class) {
   into(robolectricDepsDir)
 }
 tasks.withType<Test>().configureEach {
+  // Full exception messages in CI logs: a bare "AssertionError at X.kt:45"
+  // hid which await timed out and in what state.
+  testLogging {
+    events("failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    showCauses = true
+  }
   dependsOn(copyRobolectricAndroidAll)
   systemProperty("robolectric.offline", "true")
   systemProperty(
